@@ -18,21 +18,6 @@ import java.util.concurrent.TimeUnit;
  */
 public class CustomTasksRouteHandler implements HttpHandler {
 
-    public static final java.util.concurrent.ConcurrentMap<String, Map<String, Object>> NODE_ACTIVE_TASKS =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    public static Map<String, Object> getActiveTaskForNode(String nodeId) {
-        if (nodeId == null) return null;
-        Map<String, Object> task = NODE_ACTIVE_TASKS.get(nodeId);
-        if (task != null) return task;
-        for (Map.Entry<String, Map<String, Object>> entry : NODE_ACTIVE_TASKS.entrySet()) {
-            if (entry.getKey().equalsIgnoreCase(nodeId) || entry.getKey().contains(nodeId) || nodeId.contains(entry.getKey())) {
-                return entry.getValue();
-            }
-        }
-        return null;
-    }
-
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class TaskFileItem {
         public String name;
@@ -54,14 +39,6 @@ public class CustomTasksRouteHandler implements HttpHandler {
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
-        if ("GET".equals(exchange.getRequestMethod())) {
-            JsonSupport.sendJson(exchange, 200, Map.of(
-                    "timestamp", System.currentTimeMillis(),
-                    "nodeTasks", NODE_ACTIVE_TASKS
-            ));
-            return;
-        }
-
         if (!"POST".equals(exchange.getRequestMethod())) {
             exchange.sendResponseHeaders(405, -1);
             exchange.close();
@@ -84,14 +61,6 @@ public class CustomTasksRouteHandler implements HttpHandler {
 
         String entrypoint = (request.entrypoint != null && !request.entrypoint.isBlank())
                 ? request.entrypoint : (request.files != null && !request.files.isEmpty() ? request.files.get(0).name : "script.py");
-
-        Map<String, Object> runningInfo = new LinkedHashMap<>();
-        runningInfo.put("taskId", taskId);
-        runningInfo.put("entrypoint", entrypoint);
-        runningInfo.put("targetNodeId", targetNodeId);
-        runningInfo.put("status", "EXECUTING");
-        runningInfo.put("startTime", startTime);
-        NODE_ACTIVE_TASKS.put(targetNodeId, runningInfo);
 
         String args = request.arguments != null ? request.arguments.trim() : "";
         List<TaskFileItem> files = request.files != null ? request.files : Collections.emptyList();
@@ -163,16 +132,6 @@ public class CustomTasksRouteHandler implements HttpHandler {
         String finalStdout = stdoutBuilder.toString();
         String finalStderr = stderrBuilder.toString();
         String sha256 = computeSha256(finalStdout + taskId);
-
-        Map<String, Object> doneInfo = new LinkedHashMap<>();
-        doneInfo.put("taskId", taskId);
-        doneInfo.put("entrypoint", entrypoint);
-        doneInfo.put("targetNodeId", targetNodeId);
-        doneInfo.put("status", status);
-        doneInfo.put("durationMs", durationMs);
-        doneInfo.put("sha256", sha256);
-        doneInfo.put("completedAt", System.currentTimeMillis());
-        NODE_ACTIVE_TASKS.put(targetNodeId, doneInfo);
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("ok", "COMPLETED".equals(status));

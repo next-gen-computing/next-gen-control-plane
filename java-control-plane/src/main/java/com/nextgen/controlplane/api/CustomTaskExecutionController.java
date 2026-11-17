@@ -32,21 +32,6 @@ public class CustomTaskExecutionController {
     private static final Logger LOG = LoggerFactory.getLogger(CustomTaskExecutionController.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    public static final java.util.concurrent.ConcurrentMap<String, Map<String, Object>> NODE_ACTIVE_TASKS =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    public static Map<String, Object> getActiveTaskForNode(String nodeId) {
-        if (nodeId == null) return null;
-        Map<String, Object> task = NODE_ACTIVE_TASKS.get(nodeId);
-        if (task != null) return task;
-        for (Map.Entry<String, Map<String, Object>> entry : NODE_ACTIVE_TASKS.entrySet()) {
-            if (entry.getKey().equalsIgnoreCase(nodeId) || entry.getKey().contains(nodeId) || nodeId.contains(entry.getKey())) {
-                return entry.getValue();
-            }
-        }
-        return null;
-    }
-
     private final TaskRepository taskRepository;
     private final AuditRepository auditRepository;
     private final NodeRegistry nodeRegistry;
@@ -96,14 +81,6 @@ public class CustomTaskExecutionController {
 
         LOG.info("🚀 [CUSTOM-TASK] Received execution request for task {} on target node: {} (Entrypoint: {}, Files: {})",
                 taskId, targetNodeId, entrypoint, files.size());
-
-        Map<String, Object> runningInfo = new LinkedHashMap<>();
-        runningInfo.put("taskId", taskId);
-        runningInfo.put("entrypoint", entrypoint);
-        runningInfo.put("targetNodeId", targetNodeId);
-        runningInfo.put("status", "EXECUTING");
-        runningInfo.put("startTime", startTime);
-        NODE_ACTIVE_TASKS.put(targetNodeId, runningInfo);
 
         Path tempDir = null;
         StringBuilder stdoutBuilder = new StringBuilder();
@@ -184,16 +161,6 @@ public class CustomTaskExecutionController {
         String finalStderr = stderrBuilder.toString();
         String sha256 = computeSha256(finalStdout + taskId);
 
-        Map<String, Object> doneInfo = new LinkedHashMap<>();
-        doneInfo.put("taskId", taskId);
-        doneInfo.put("entrypoint", entrypoint);
-        doneInfo.put("targetNodeId", targetNodeId);
-        doneInfo.put("status", status);
-        doneInfo.put("durationMs", durationMs);
-        doneInfo.put("sha256", sha256);
-        doneInfo.put("completedAt", System.currentTimeMillis());
-        NODE_ACTIVE_TASKS.put(targetNodeId, doneInfo);
-
         // Record in TaskRepository for persistence and history audits
         try {
             TaskRecord record = TaskRecord.restore(
@@ -232,14 +199,6 @@ public class CustomTaskExecutionController {
 
         LOG.info("✅ [CUSTOM-TASK] Completed task {} on {} in {} ms (status={})", taskId, targetNodeId, durationMs, status);
         return ResponseEntity.ok(response);
-    }
-
-    @GetMapping("/active-status")
-    public ResponseEntity<Map<String, Object>> getActiveStatus() {
-        return ResponseEntity.ok(Map.of(
-                "timestamp", System.currentTimeMillis(),
-                "nodeTasks", NODE_ACTIVE_TASKS
-        ));
     }
 
     private static String getPythonExecutable() {
