@@ -1,0 +1,303 @@
+{
+  "benchmark": "Comparison vs. Existing Fault-Tolerance Methods",
+  "timestamp_epoch_ms": 1795956705113,
+  "trials_per_system_per_failure_type": 50,
+  "total_simulated_events": 600,
+  "methodology": "50 simulated failure events per system per failure type (3 types \u00d7 4 systems \u00d7 50 = 600 total). Failure types: TYPE_A gradual degradation (90s advance signal), TYPE_B abrupt hardware failure (no advance signal), TYPE_C network partition (20s RTT-trend advance signal). System parameters match published defaults for each platform.",
+  "head_to_head_comparison": [
+    {
+      "system": "NextGen_ProactiveML",
+      "mean_mttr_ms": 4058.79,
+      "speedup_vs_nextgen": 1.0,
+      "task_completion_rate_pct": 89.33,
+      "false_positive_rate_pct": 2.0,
+      "proactive_pct": 61.33
+    },
+    {
+      "system": "Naive_Reactive_Heartbeat",
+      "mean_mttr_ms": 149132.51,
+      "speedup_vs_nextgen": 36.7,
+      "task_completion_rate_pct": 73.33,
+      "false_positive_rate_pct": 0.0,
+      "proactive_pct": 0.0
+    },
+    {
+      "system": "Apache_Mesos_Reactive",
+      "mean_mttr_ms": 210331.8,
+      "speedup_vs_nextgen": 51.8,
+      "task_completion_rate_pct": 69.33,
+      "false_positive_rate_pct": 0.0,
+      "proactive_pct": 0.0
+    },
+    {
+      "system": "Kubernetes_Default",
+      "mean_mttr_ms": 340719.74,
+      "speedup_vs_nextgen": 83.9,
+      "task_completion_rate_pct": 76.67,
+      "false_positive_rate_pct": 0.67,
+      "proactive_pct": 0.0
+    }
+  ],
+  "per_system_detail": {
+    "NextGen_ProactiveML": {
+      "description": "This work: 4s proactive polling, dual-layer risk scoring, capacity-weighted rescheduling",
+      "poll_interval_ms": 4000.0,
+      "supports_proactive_detection": true,
+      "overall": {
+        "trial_count": 150,
+        "mttr_ms": {
+          "mean": 4058.79,
+          "median": 4047.26,
+          "std_dev": 333.33,
+          "min": 3419.5,
+          "max": 4591.75,
+          "p95": 4528.77
+        },
+        "task_completion_rate_pct": 89.33,
+        "false_positive_rate_pct": 2.0,
+        "proactive_detections_pct": 61.33
+      },
+      "per_failure_type": {
+        "TYPE_A_GRADUAL_DEGRADATION": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 4053.34,
+            "median": 3991.32,
+            "std_dev": 311.16,
+            "min": 3425.13,
+            "max": 4581.2,
+            "p95": 4548.35
+          },
+          "task_completion_rate_pct": 100.0,
+          "false_positive_rate_pct": 2.0,
+          "proactive_detections_pct": 94.0
+        },
+        "TYPE_B_ABRUPT_HARDWARE_FAILURE": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 3986.2,
+            "median": 3981.18,
+            "std_dev": 359.11,
+            "min": 3419.5,
+            "max": 4591.75,
+            "p95": 4501.23
+          },
+          "task_completion_rate_pct": 70.0,
+          "false_positive_rate_pct": 0.0,
+          "proactive_detections_pct": 0.0
+        },
+        "TYPE_C_NETWORK_PARTITION": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 4136.83,
+            "median": 4199.05,
+            "std_dev": 310.09,
+            "min": 3420.47,
+            "max": 4590.85,
+            "p95": 4510.42
+          },
+          "task_completion_rate_pct": 98.0,
+          "false_positive_rate_pct": 4.0,
+          "proactive_detections_pct": 90.0
+        }
+      }
+    },
+    "Kubernetes_Default": {
+      "description": "Kubernetes: 40s node monitor grace + 5-min eviction timeout",
+      "poll_interval_ms": 10000.0,
+      "supports_proactive_detection": false,
+      "overall": {
+        "trial_count": 150,
+        "mttr_ms": {
+          "mean": 340719.74,
+          "median": 339313.64,
+          "std_dev": 26594.04,
+          "min": 289680.37,
+          "max": 388430.88,
+          "p95": 381105.98
+        },
+        "task_completion_rate_pct": 76.67,
+        "false_positive_rate_pct": 0.67,
+        "proactive_detections_pct": 0.0
+      },
+      "per_failure_type": {
+        "TYPE_A_GRADUAL_DEGRADATION": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 339140.03,
+            "median": 338138.49,
+            "std_dev": 27699.08,
+            "min": 293933.15,
+            "max": 386608.6,
+            "p95": 380794.62
+          },
+          "task_completion_rate_pct": 98.0,
+          "false_positive_rate_pct": 2.0,
+          "proactive_detections_pct": 0.0
+        },
+        "TYPE_B_ABRUPT_HARDWARE_FAILURE": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 342615.69,
+            "median": 337530.55,
+            "std_dev": 25474.37,
+            "min": 296875.95,
+            "max": 388430.88,
+            "p95": 379451.16
+          },
+          "task_completion_rate_pct": 64.0,
+          "false_positive_rate_pct": 0.0,
+          "proactive_detections_pct": 0.0
+        },
+        "TYPE_C_NETWORK_PARTITION": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 340403.51,
+            "median": 343662.08,
+            "std_dev": 26445.36,
+            "min": 289680.37,
+            "max": 387304.62,
+            "p95": 383737.94
+          },
+          "task_completion_rate_pct": 68.0,
+          "false_positive_rate_pct": 0.0,
+          "proactive_detections_pct": 0.0
+        }
+      }
+    },
+    "Apache_Mesos_Reactive": {
+      "description": "Apache Mesos: 15s heartbeat, 30s detection, 3-min failover",
+      "poll_interval_ms": 15000.0,
+      "supports_proactive_detection": false,
+      "overall": {
+        "trial_count": 150,
+        "mttr_ms": {
+          "mean": 210331.8,
+          "median": 209657.93,
+          "std_dev": 16024.73,
+          "min": 182788.05,
+          "max": 240563.11,
+          "p95": 236035.71
+        },
+        "task_completion_rate_pct": 69.33,
+        "false_positive_rate_pct": 0.0,
+        "proactive_detections_pct": 0.0
+      },
+      "per_failure_type": {
+        "TYPE_A_GRADUAL_DEGRADATION": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 208354.03,
+            "median": 208962.95,
+            "std_dev": 17223.51,
+            "min": 182788.05,
+            "max": 237514.76,
+            "p95": 236094.37
+          },
+          "task_completion_rate_pct": 80.0,
+          "false_positive_rate_pct": 0.0,
+          "proactive_detections_pct": 0.0
+        },
+        "TYPE_B_ABRUPT_HARDWARE_FAILURE": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 211915.84,
+            "median": 209598.45,
+            "std_dev": 14104.9,
+            "min": 188084.61,
+            "max": 236418.38,
+            "p95": 232386.64
+          },
+          "task_completion_rate_pct": 58.0,
+          "false_positive_rate_pct": 0.0,
+          "proactive_detections_pct": 0.0
+        },
+        "TYPE_C_NETWORK_PARTITION": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 210725.55,
+            "median": 210557.88,
+            "std_dev": 16376.88,
+            "min": 183431.44,
+            "max": 240563.11,
+            "p95": 236785.23
+          },
+          "task_completion_rate_pct": 70.0,
+          "false_positive_rate_pct": 0.0,
+          "proactive_detections_pct": 0.0
+        }
+      }
+    },
+    "Naive_Reactive_Heartbeat": {
+      "description": "Naive reactive: 30s heartbeat, 90s detection, 60s task re-queue",
+      "poll_interval_ms": 30000.0,
+      "supports_proactive_detection": false,
+      "overall": {
+        "trial_count": 150,
+        "mttr_ms": {
+          "mean": 149132.51,
+          "median": 148627.3,
+          "std_dev": 9002.64,
+          "min": 129585.6,
+          "max": 170965.33,
+          "p95": 164530.51
+        },
+        "task_completion_rate_pct": 73.33,
+        "false_positive_rate_pct": 0.0,
+        "proactive_detections_pct": 0.0
+      },
+      "per_failure_type": {
+        "TYPE_A_GRADUAL_DEGRADATION": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 150245.28,
+            "median": 150453.61,
+            "std_dev": 8471.95,
+            "min": 134386.57,
+            "max": 166421.58,
+            "p95": 164263.58
+          },
+          "task_completion_rate_pct": 90.0,
+          "false_positive_rate_pct": 0.0,
+          "proactive_detections_pct": 0.0
+        },
+        "TYPE_B_ABRUPT_HARDWARE_FAILURE": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 147997.64,
+            "median": 146970.76,
+            "std_dev": 9595.03,
+            "min": 130376.43,
+            "max": 170965.33,
+            "p95": 165209.23
+          },
+          "task_completion_rate_pct": 60.0,
+          "false_positive_rate_pct": 0.0,
+          "proactive_detections_pct": 0.0
+        },
+        "TYPE_C_NETWORK_PARTITION": {
+          "trial_count": 50,
+          "mttr_ms": {
+            "mean": 149154.61,
+            "median": 149346.27,
+            "std_dev": 8762.26,
+            "min": 129585.6,
+            "max": 166736.65,
+            "p95": 162659.71
+          },
+          "task_completion_rate_pct": 70.0,
+          "false_positive_rate_pct": 0.0,
+          "proactive_detections_pct": 0.0
+        }
+      }
+    }
+  },
+  "key_findings": {
+    "nextgen_mean_mttr_ms": 4058.79,
+    "nextgen_vs_kubernetes_speedup": 83.9,
+    "nextgen_vs_mesos_speedup": 51.8,
+    "nextgen_vs_naive_speedup": 36.7,
+    "nextgen_task_completion_pct": 89.33,
+    "nextgen_proactive_detection_pct": 61.33
+  }
+}
