@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -31,6 +32,40 @@ public class CustomTaskExecutionController {
 
     private static final Logger LOG = LoggerFactory.getLogger(CustomTaskExecutionController.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /**
+     * Tracks currently-executing tasks keyed by taskId → task metadata map.
+     * Populated when execution begins; removed when execution completes.
+     * Used by NodeController to show which task a node is currently running,
+     * including elapsed time — visible on the Node Dashboard in real-time.
+     */
+    static final ConcurrentHashMap<String, Map<String, Object>> NODE_ACTIVE_TASKS =
+            new ConcurrentHashMap<>();
+
+    /**
+     * Returns the active task running on the node identified by {@code key}.
+     * {@code key} may be either the node's ID or its hostname — both are indexed.
+     *
+     * <p>Layer look-up: scans {@link #NODE_ACTIVE_TASKS} for an entry whose
+     * {@code nodeId} or {@code hostname} field matches {@code key}.
+     *
+     * @param key nodeId or hostname of the target node
+     * @return live task metadata map, or {@code null} if the node is idle
+     */
+    public static Map<String, Object> getActiveTaskForNode(String key) {
+        if (key == null || key.isBlank()) return null;
+        for (Map<String, Object> task : NODE_ACTIVE_TASKS.values()) {
+            if (key.equals(task.get("nodeId")) || key.equals(task.get("hostname"))) {
+                // Inject live elapsed-ms so the dashboard can display a running timer
+                Long startMs = (Long) task.get("startMs");
+                if (startMs != null) {
+                    task.put("elapsedMs", System.currentTimeMillis() - startMs);
+                }
+                return Collections.unmodifiableMap(task);
+            }
+        }
+        return null;
+    }
 
     private final TaskRepository taskRepository;
     private final AuditRepository auditRepository;
@@ -81,6 +116,18 @@ public class CustomTaskExecutionController {
 
         LOG.info("🚀 [CUSTOM-TASK] Received execution request for task {} on target node: {} (Entrypoint: {}, Files: {})",
                 taskId, targetNodeId, entrypoint, files.size());
+
+        // ── Register this task as ACTIVE on the node so the dashboard can show it ──
+        Map<String, Object> activeEntry = new ConcurrentHashMap<>();
+        activeEntry.put("taskId", taskId);
+        activeEntry.put("taskName", request.taskName != null ? request.taskName : entrypoint);
+        activeEntry.put("nodeId", targetNodeId);
+        activeEntry.put("hostname", targetNodeId);  // also index by hostname key
+        activeEntry.put("entrypoint", entrypoint);
+        activeEntry.put("startMs", startTime);
+        activeEntry.put("elapsedMs", 0L);
+        activeEntry.put("status", "RUNNING");
+        NODE_ACTIVE_TASKS.put(taskId, activeEntry);
 
         Path tempDir = null;
         StringBuilder stdoutBuilder = new StringBuilder();
@@ -148,6 +195,8 @@ public class CustomTaskExecutionController {
             stderrBuilder.append("Execution error: ").append(e.getMessage());
             exitCode = 1;
         } finally {
+            // Deregister active task BEFORE cleanup so dashboard shows idle
+            NODE_ACTIVE_TASKS.remove(taskId);
             // Cleanup temp directory
             if (tempDir != null) {
                 try {
