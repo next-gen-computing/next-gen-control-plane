@@ -1,6 +1,6 @@
 {
   "benchmark": "Comparison vs. Existing Fault-Tolerance Methods",
-  "timestamp_epoch_ms": 1795956705113,
+  "timestamp_epoch_ms": 1796101631021,
   "trials_per_system_per_failure_type": 50,
   "total_simulated_events": 600,
   "methodology": "50 simulated failure events per system per failure type (3 types \u00d7 4 systems \u00d7 50 = 600 total). Failure types: TYPE_A gradual degradation (90s advance signal), TYPE_B abrupt hardware failure (no advance signal), TYPE_C network partition (20s RTT-trend advance signal). System parameters match published defaults for each platform.",

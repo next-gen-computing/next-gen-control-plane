@@ -1,7 +1,7 @@
 {
   "benchmark": "Scalability and Stress Benchmark Suite",
-  "timestamp_epoch_ms": 1795956872480,
-  "total_elapsed_seconds": 0.28,
+  "timestamp_epoch_ms": 1796101632909,
+  "total_elapsed_seconds": 0.13,
   "reviewer_comment_addressed": "IEEE Reviewer #1: 'The evaluation would benefit from experiments involving larger clusters, concurrent workloads, repeated node failures, and network disruptions.'",
   "experiments": {
     "exp1_cluster_scalability": {
@@ -12,9 +12,9 @@
           "cluster_size": 5,
           "tasks_scheduled": 100,
           "tasks_failed": 0,
-          "scheduling_throughput_ms": 0.5956,
-          "avg_scheduling_latency_us": 5.96,
-          "single_node_failure_mttr_ms": 1.2942,
+          "scheduling_throughput_ms": 0.4426,
+          "avg_scheduling_latency_us": 4.43,
+          "single_node_failure_mttr_ms": 1.2862,
           "assignment_weight_std_dev": 4.1175,
           "task_success_rate_pct": 100.0
         },
@@ -22,9 +22,9 @@
           "cluster_size": 10,
           "tasks_scheduled": 100,
           "tasks_failed": 0,
-          "scheduling_throughput_ms": 0.6047,
-          "avg_scheduling_latency_us": 6.05,
-          "single_node_failure_mttr_ms": 0.8424,
+          "scheduling_throughput_ms": 0.4865,
+          "avg_scheduling_latency_us": 4.87,
+          "single_node_failure_mttr_ms": 0.8369,
           "assignment_weight_std_dev": 3.3057,
           "task_success_rate_pct": 100.0
         },
@@ -32,9 +32,9 @@
           "cluster_size": 15,
           "tasks_scheduled": 100,
           "tasks_failed": 0,
-          "scheduling_throughput_ms": 0.7728,
-          "avg_scheduling_latency_us": 7.73,
-          "single_node_failure_mttr_ms": 1.5801,
+          "scheduling_throughput_ms": 0.6507,
+          "avg_scheduling_latency_us": 6.51,
+          "single_node_failure_mttr_ms": 1.5829,
           "assignment_weight_std_dev": 3.2382,
           "task_success_rate_pct": 100.0
         },
@@ -42,9 +42,9 @@
           "cluster_size": 20,
           "tasks_scheduled": 100,
           "tasks_failed": 0,
-          "scheduling_throughput_ms": 0.9814,
-          "avg_scheduling_latency_us": 9.81,
-          "single_node_failure_mttr_ms": 1.4378,
+          "scheduling_throughput_ms": 0.7693,
+          "avg_scheduling_latency_us": 7.69,
+          "single_node_failure_mttr_ms": 1.4192,
           "assignment_weight_std_dev": 3.2194,
           "task_success_rate_pct": 100.0
         },
@@ -52,9 +52,9 @@
           "cluster_size": 30,
           "tasks_scheduled": 100,
           "tasks_failed": 0,
-          "scheduling_throughput_ms": 2.125,
-          "avg_scheduling_latency_us": 21.25,
-          "single_node_failure_mttr_ms": 1.9786,
+          "scheduling_throughput_ms": 1.099,
+          "avg_scheduling_latency_us": 10.99,
+          "single_node_failure_mttr_ms": 1.969,
           "assignment_weight_std_dev": 3.6344,
           "task_success_rate_pct": 100.0
         },
@@ -62,9 +62,9 @@
           "cluster_size": 40,
           "tasks_scheduled": 100,
           "tasks_failed": 0,
-          "scheduling_throughput_ms": 2.5039,
-          "avg_scheduling_latency_us": 25.04,
-          "single_node_failure_mttr_ms": 2.2989,
+          "scheduling_throughput_ms": 1.3349,
+          "avg_scheduling_latency_us": 13.35,
+          "single_node_failure_mttr_ms": 2.2764,
           "assignment_weight_std_dev": 1.8684,
           "task_success_rate_pct": 100.0
         },
@@ -72,9 +72,9 @@
           "cluster_size": 50,
           "tasks_scheduled": 100,
           "tasks_failed": 0,
-          "scheduling_throughput_ms": 2.3402,
-          "avg_scheduling_latency_us": 23.4,
-          "single_node_failure_mttr_ms": 1.3185,
+          "scheduling_throughput_ms": 1.6395,
+          "avg_scheduling_latency_us": 16.39,
+          "single_node_failure_mttr_ms": 1.251,
           "assignment_weight_std_dev": 2.1949,
           "task_success_rate_pct": 100.0
         }
@@ -88,7 +88,7 @@
         {
           "concurrent_tasks": 1,
           "assignments_made": 1,
-          "total_scheduling_ms": 0.1609,
+          "total_scheduling_ms": 0.1657,
           "avg_queue_wait_ms": 0.0,
           "max_queue_wait_ms": 0.0,
           "jain_fairness_index": 0.05,
@@ -98,7 +98,7 @@
         {
           "concurrent_tasks": 5,
           "assignments_made": 5,
-          "total_scheduling_ms": 0.3249,
+          "total_scheduling_ms": 0.312,
           "avg_queue_wait_ms": 0.0,
           "max_queue_wait_ms": 0.0,
           "jain_fairness_index": 0.1389,
@@ -108,7 +108,7 @@
         {
           "concurrent_tasks": 10,
           "assignments_made": 10,
-          "total_scheduling_ms": 0.6163,
+          "total_scheduling_ms": 0.5036,
           "avg_queue_wait_ms": 0.0,
           "max_queue_wait_ms": 0.0,
           "jain_fairness_index": 0.2273,
@@ -118,7 +118,7 @@
         {
           "concurrent_tasks": 20,
           "assignments_made": 20,
-          "total_scheduling_ms": 4.9302,
+          "total_scheduling_ms": 0.8419,
           "avg_queue_wait_ms": 0.0,
           "max_queue_wait_ms": 0.0,
           "jain_fairness_index": 0.2632,
@@ -128,7 +128,7 @@
         {
           "concurrent_tasks": 50,
           "assignments_made": 50,
-          "total_scheduling_ms": 2.9648,
+          "total_scheduling_ms": 1.5545,
           "avg_queue_wait_ms": 0.0,
           "max_queue_wait_ms": 0.0,
           "jain_fairness_index": 0.4735,
@@ -138,7 +138,7 @@
         {
           "concurrent_tasks": 100,
           "assignments_made": 100,
-          "total_scheduling_ms": 6.5503,
+          "total_scheduling_ms": 2.6277,
           "avg_queue_wait_ms": 0.0,
           "max_queue_wait_ms": 0.0,
           "jain_fairness_index": 0.8013,
@@ -158,8 +158,8 @@
           "tasks_migrated": 50,
           "tasks_lost": 0,
           "task_success_rate_pct": 100.0,
-          "avg_mttr_per_task_ms": 2.1053,
-          "max_mttr_per_task_ms": 3.411,
+          "avg_mttr_per_task_ms": 2.1023,
+          "max_mttr_per_task_ms": 3.4062,
           "cluster_headroom_remaining_pct": 95.0
         },
         {
@@ -168,8 +168,8 @@
           "tasks_migrated": 63,
           "tasks_lost": 0,
           "task_success_rate_pct": 100.0,
-          "avg_mttr_per_task_ms": 2.0396,
-          "max_mttr_per_task_ms": 3.4639,
+          "avg_mttr_per_task_ms": 2.0329,
+          "max_mttr_per_task_ms": 3.4572,
           "cluster_headroom_remaining_pct": 90.0
         },
         {
@@ -178,8 +178,8 @@
           "tasks_migrated": 82,
           "tasks_lost": 0,
           "task_success_rate_pct": 100.0,
-          "avg_mttr_per_task_ms": 1.9745,
-          "max_mttr_per_task_ms": 3.5125,
+          "avg_mttr_per_task_ms": 1.966,
+          "max_mttr_per_task_ms": 3.4827,
           "cluster_headroom_remaining_pct": 85.0
         },
         {
@@ -188,8 +188,8 @@
           "tasks_migrated": 109,
           "tasks_lost": 0,
           "task_success_rate_pct": 100.0,
-          "avg_mttr_per_task_ms": 2.114,
-          "max_mttr_per_task_ms": 3.7402,
+          "avg_mttr_per_task_ms": 2.1068,
+          "max_mttr_per_task_ms": 3.4799,
           "cluster_headroom_remaining_pct": 75.0
         },
         {
@@ -198,8 +198,8 @@
           "tasks_migrated": 135,
           "tasks_lost": 0,
           "task_success_rate_pct": 100.0,
-          "avg_mttr_per_task_ms": 2.2573,
-          "max_mttr_per_task_ms": 3.5075,
+          "avg_mttr_per_task_ms": 2.2496,
+          "max_mttr_per_task_ms": 3.5033,
           "cluster_headroom_remaining_pct": 65.0
         },
         {
@@ -208,8 +208,8 @@
           "tasks_migrated": 183,
           "tasks_lost": 0,
           "task_success_rate_pct": 100.0,
-          "avg_mttr_per_task_ms": 2.2235,
-          "max_mttr_per_task_ms": 3.4913,
+          "avg_mttr_per_task_ms": 2.2121,
+          "max_mttr_per_task_ms": 3.4854,
           "cluster_headroom_remaining_pct": 50.0
         }
       ],
