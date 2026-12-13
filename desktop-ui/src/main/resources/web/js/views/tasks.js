@@ -369,16 +369,15 @@ NG.views.tasks = {
         }
 
         function getEffectiveClusterNodes() {
-            let nodes = clusterNodes ? [...clusterNodes] : [];
-            const hasHost = nodes.some(n => n.id === 'node-local-host' || (n.address && (n.address.includes('127.0.0.1') || n.address.includes('localhost'))));
-            if (!hasHost) {
-                nodes.unshift({
-                    id: 'node-local-host',
-                    name: 'Central Control Plane (Local Host)',
+            const nodes = clusterNodes ? [...clusterNodes] : [];
+            if (nodes.length === 0) {
+                return [{
+                    id: 'local-controller',
+                    name: 'Local Controller Fallback (No Worker Nodes Connected)',
                     address: '127.0.0.1',
-                    os: 'Windows 11',
-                    status: 'HEALTHY'
-                });
+                    os: 'Local Host',
+                    status: 'ONLINE'
+                }];
             }
             return nodes;
         }
@@ -845,79 +844,87 @@ if __name__ == '__main__':
                 logConsole(`   • Node [${a.node.name || a.node.id}]: ${a.cores} Cores | ${a.ramGb}GB RAM | CPU ${a.cpu}% | Risk: ${a.risk} → ${a.sharePct}% Workload Share`);
             });
 
-            let allSuccessful = true;
+            let allSuccessful = false;
             let aggregatedDuration = 0;
-            let lastDigest = "";
 
-            for (let i = 0; i < targets.length; i++) {
-                let target = targets[i];
-                const alloc = allocations[i];
-                let targetLabel = target.name || target.id;
-                const isDead = (target.status || '').toUpperCase() === 'DEAD' || (target.status || '').toUpperCase() === 'OFFLINE';
-                let isFailover = false;
+            logConsole(`⚡ Dispatching distributed job across ${targets.length} cluster node(s)...`);
 
-                if (isDead) {
-                    logConsole(`🚨 [STEP 3: PREDICTOR 4s ALERT] Node [${targetLabel}] is UNHEALTHY / CRASHED!`);
-                    const survivor = targets.find((n, idx) => idx !== i && (n.status || '').toUpperCase() !== 'DEAD') || effective[0];
-                    logConsole(`⚡ [STEP 4: SCHEDULER RE-ASSIGNMENT] Re-scheduling in-flight slice (${alloc.sharePct}% workload) to surviving healthy node [${survivor.name || survivor.id}]!`, true);
-                    target = survivor;
-                    targetLabel = target.name || target.id;
-                    isFailover = true;
-                }
+            try {
+                const res = await fetch('/api/custom-tasks/execute', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        targetNodeId: targets[0].id || targets[0].name,
+                        targetNodeIds: targets.map(t => t.id || t.name),
+                        subTaskCount: targets.length,
+                        taskName: entrypoint,
+                        entrypoint: entrypoint,
+                        arguments: userArgs,
+                        files: dtLoadedFiles.map(f => ({ name: f.name, content: f.content }))
+                    })
+                });
 
-                const shardArgs = userArgs
-                    ? `${userArgs} --shard-id ${i + 1} --total-shards ${targets.length} --capacity-share ${alloc.sharePct}%`
-                    : `--shard-id ${i + 1} --total-shards ${targets.length} --capacity-share ${alloc.sharePct}%`;
+                const data = await res.json();
+                allSuccessful = !!(data && data.ok);
+                aggregatedDuration = (data && data.durationMs) ? data.durationMs : 0;
 
-                logConsole(`⚡ Dispatched physical subtask payload to node [${targetLabel}]…`);
+                const shards = (data && Array.isArray(data.shards) && data.shards.length > 0)
+                    ? data.shards
+                    : [{
+                        task_id: (data && data.taskId) || 'TASK-CUST',
+                        node_id: (data && data.targetNodeId) || (targets[0].id || targets[0].name),
+                        hostname: (data && data.workerHostname) || targets[0].name || targets[0].id,
+                        duration_ms: aggregatedDuration,
+                        exit_code: (data && data.exitCode != null) ? data.exitCode : (allSuccessful ? 0 : 1),
+                        stdout: (data && data.stdout) || '',
+                        stderr: (data && data.stderr) || '',
+                        sha256: (data && data.sha256) || '',
+                        state: (data && data.status) || (allSuccessful ? 'COMPLETED' : 'FAILED')
+                    }];
 
-                try {
-                    const res = await fetch('/api/custom-tasks/execute', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            targetNodeId: targetLabel,
-                            entrypoint: entrypoint,
-                            arguments: shardArgs,
-                            files: dtLoadedFiles.map(f => ({ name: f.name, content: f.content }))
-                        })
-                    });
-
-                    const data = await res.json();
-                    if (data && data.ok) {
-                        aggregatedDuration += data.durationMs || 10;
-                        lastDigest = data.sha256;
-
-                        logConsole(`✔ [NODE: ${targetLabel}] Subtask ${i + 1}/${targets.length} complete in ${data.durationMs} ms (Exit Code: ${data.exitCode})`, true);
-                        if (data.stdout) {
-                            logConsole(data.stdout.trim());
-                        }
-                        if (data.stderr && data.stderr.trim()) {
-                            logConsole(`[STDERR]\n` + data.stderr.trim());
-                        }
-                        logConsole(`🔒 SHA-256 Digest: ${data.sha256}`, true);
-
-                        resultBanner.style.display = 'block';
-                        resBannerTitle.textContent = `✔ Executed '${entrypoint}' on ${targetLabel}`;
-                        resDuration.textContent = `Duration: ${aggregatedDuration} ms`;
-                        resDetails.innerHTML = `<b>Target Node:</b> ${targetLabel}<br><b>Summary:</b> ${data.resultSummary || 'Execution verified.'}<br><b>Capacity Slice:</b> ${alloc.sharePct}% workload`;
-                        resDigest.textContent = `SHA-256: ${data.sha256}`;
-
-                        if (window.NG && window.NG.networkCanvas && window.NG.networkCanvas.dispatchTask) {
-                            window.NG.networkCanvas.dispatchTask({
-                                id: data.taskId || ('TASK-' + Math.floor(1000 + Math.random() * 9000)),
-                                label: entrypoint
-                            });
-                        }
-
+                shards.forEach((s, idx) => {
+                    const nodeLabel = s.hostname || s.node_id || 'cluster';
+                    const shardOk = String(s.state || '').toUpperCase() === 'COMPLETED' || (s.exit_code === 0 && allSuccessful);
+                    if (shardOk) {
+                        logConsole(`✔ [NODE: ${nodeLabel}] Shard ${idx + 1}/${shards.length} complete in ${s.duration_ms || 0} ms (Exit Code: ${s.exit_code ?? 0})`, true);
                     } else {
-                        allSuccessful = false;
-                        logConsole(`❌ [NODE: ${targetLabel}] Execution failed: ${data ? data.stderr || 'Unknown error' : 'No response'}`);
+                        logConsole(`❌ [NODE: ${nodeLabel}] Shard ${idx + 1}/${shards.length} failed: ${s.error || s.stderr || 'Execution error'}`);
                     }
-                } catch (e) {
-                    allSuccessful = false;
-                    logConsole(`❌ Communication error with node ${targetLabel}: ${e.message}`);
+                    if (s.stdout && s.stdout.trim()) {
+                        logConsole(s.stdout.trim());
+                    }
+                    if (s.stderr && s.stderr.trim()) {
+                        logConsole(`[STDERR]\n` + s.stderr.trim());
+                    }
+                });
+
+                if (data && data.stderr && shards.every(s => !s.stderr && !s.error)) {
+                    logConsole(`[STDERR]\n` + data.stderr.trim());
                 }
+                if (data && data.sha256) {
+                    logConsole(`🔒 SHA-256 Digest: ${data.sha256} (${data.executionMode || 'CLUSTER'})`, true);
+                }
+
+                resultBanner.style.display = 'block';
+                resBannerTitle.textContent = allSuccessful
+                    ? `✔ Executed '${entrypoint}' across ${shards.length} shard(s) (${data.executionMode || 'CLUSTER'})`
+                    : `⚠ Executed '${entrypoint}' with failures`;
+                resDuration.textContent = `Duration: ${aggregatedDuration} ms`;
+                const assignedSummary = (data && Array.isArray(data.assignedNodes) && data.assignedNodes.length > 0)
+                    ? data.assignedNodes.join(', ')
+                    : (data && data.targetNodeId ? data.targetNodeId : targets.map(t => t.name || t.id).join(', '));
+                resDetails.innerHTML = `<b>Target Node(s):</b> ${assignedSummary}<br><b>Mode:</b> ${(data && data.executionMode) || 'CLUSTER'}<br><b>Shards Completed:</b> ${shards.filter(s => String(s.state || '').toUpperCase() === 'COMPLETED' || s.exit_code === 0).length}/${shards.length}`;
+                resDigest.textContent = `SHA-256: ${(data && data.sha256) || 'n/a'}`;
+
+                if (window.NG && window.NG.networkCanvas && window.NG.networkCanvas.dispatchTask) {
+                    window.NG.networkCanvas.dispatchTask({
+                        id: (data && data.taskId) || ('TASK-' + Math.floor(1000 + Math.random() * 9000)),
+                        label: entrypoint
+                    });
+                }
+            } catch (e) {
+                allSuccessful = false;
+                logConsole(`❌ Communication error: ${e.message}`);
             }
 
             if (allSuccessful) {

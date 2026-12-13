@@ -1,10 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { Shell } from "@/components/Shell";
-import { getApiBase } from "@/lib/utils";
-
-const API = getApiBase();
+import { API_CHANGE_EVENT, getApiBase } from "@/lib/utils";
 
 interface NodeInfo {
   nodeId: string; hostname: string; ip: string; port: number;
@@ -88,10 +87,11 @@ export default function DashboardPage() {
   const histRef = useRef<HistPoint[]>([]);
 
   const fetch_ = useCallback(async () => {
+    const api = getApiBase();
     try {
       const [sRes, nRes] = await Promise.all([
-        fetch(`${API}/api/v1/cluster/stats`),
-        fetch(`${API}/api/v1/nodes`),
+        fetch(`${api}/api/v1/cluster/stats`),
+        fetch(`${api}/api/v1/nodes`),
       ]);
       if (!sRes.ok || !nRes.ok) throw new Error(`HTTP ${sRes.status}`);
       const s = await sRes.json();
@@ -113,7 +113,21 @@ export default function DashboardPage() {
     }
   }, []);
 
-  useEffect(() => { fetch_(); const id = setInterval(fetch_, 2000); return () => clearInterval(id); }, [fetch_]);
+  useEffect(() => {
+    const initId = setTimeout(fetch_, 0);
+    const id = setInterval(fetch_, 2000);
+    const onApi = () => {
+      histRef.current = [];
+      setHist([]);
+      fetch_();
+    };
+    window.addEventListener(API_CHANGE_EVENT, onApi);
+    return () => {
+      clearTimeout(initId);
+      clearInterval(id);
+      window.removeEventListener(API_CHANGE_EVENT, onApi);
+    };
+  }, [fetch_]);
 
   const cpuHistory = hist.map(h => h.avgCpu);
   const memHistory = hist.map(h => h.avgMem);
@@ -121,9 +135,25 @@ export default function DashboardPage() {
   return (
     <Shell>
       <div className="page">
-        <div className="page-header">
-          <h1 className="page-title">Cluster Dashboard</h1>
-          <p className="page-sub">Real-time overview of your distributed compute cluster.</p>
+        <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <h1 className="page-title">Cluster Dashboard</h1>
+            <p className="page-sub">Real-time overview of your distributed compute cluster.</p>
+          </div>
+          <Link
+            href="/submit"
+            style={{
+              padding: "9px 16px",
+              borderRadius: 10,
+              background: "linear-gradient(135deg, var(--primary) 0%, var(--cyan) 100%)",
+              color: "#fff",
+              fontWeight: 700,
+              fontSize: 13,
+              textDecoration: "none",
+            }}
+          >
+            🚀 Launch Workload
+          </Link>
         </div>
 
         {error && (
@@ -175,8 +205,8 @@ export default function DashboardPage() {
           ) : (
             <div className="node-grid">
               {nodes.map(node => {
-                const cpu = node.cpuUsage != null ? node.cpuUsage * 100 : null;
-                const mem = node.memoryUsage != null ? node.memoryUsage * 100 : null;
+                const cpu = node.cpuUsage != null ? node.cpuUsage : null;
+                const mem = node.memoryUsage != null ? node.memoryUsage : null;
                 const isDead = node.status !== "ALIVE";
                 return (
                   <div key={node.nodeId} className={`node-card${isDead ? " dead" : ""}`}>

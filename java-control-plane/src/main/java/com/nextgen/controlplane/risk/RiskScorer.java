@@ -6,45 +6,39 @@ import com.nextgen.controlplane.NodeRecord;
 import java.util.List;
 
 /**
- * <b>Layer 1 — Deterministic Heuristic Risk Scorer (Rule-Based).</b>
+ * Failure-risk scoring interface ({@link RiskMonitor}'s pluggable risk-assessment seam).
  *
- * <p>This interface represents the <em>first</em> of two distinct failure-prediction layers in the
- * Next-Gen Control Plane's predictive fault-tolerance pipeline:
+ * <p>The Next-Gen Control Plane implements a <b>dual-layer risk architecture</b> separating
+ * deterministic in-process heuristics from optional learned ML inference:
  *
  * <pre>
- *   ┌─────────────────────────────────────────────────────────────────────────┐
- *   │  LAYER 1  —  RuleBasedRiskScorer  (this interface / in-process Java)   │
- *   │  Deterministic heuristics on live telemetry, zero-latency, no ML.      │
- *   │  Rules: battery &lt; 15%, RTT monotonically rising (5 samples),           │
- *   │          memory ≥ 90% and non-decreasing.                              │
- *   │  Risk score ∈ [0, 1]; threshold ≥ 0.5 → atRisk = true.                │
- *   ├─────────────────────────────────────────────────────────────────────────┤
- *   │  LAYER 2  —  Python XGBoost/LSTM Microservice  (python-predictor/)     │
- *   │  Learned classifier trained on 14 telemetry features from the          │
- *   │  Alibaba PAI cluster trace (300,000 samples, 1,644 machines).          │
- *   │  Called asynchronously via HTTP REST from RiskMonitor when available;  │
- *   │  Layer 1 fires first and independently as a synchronous circuit-       │
- *   │  breaker — the system never waits for the ML layer to protect a node.  │
- *   └─────────────────────────────────────────────────────────────────────────┘
+ *   ┌────────────────────────────────────────────────────────────────────────────┐
+ *   │  LAYER 1 — RuleBasedRiskScorer  (in-process Java, default active scorer)  │
+ *   │  Deterministic heuristics on live telemetry, zero external dependencies.  │
+ *   │  Rules: battery &lt; 15% on DC, strictly rising RTT (5 samples), mem ≥ 90%. │
+ *   │  Weight 0.5 per triggered rule; threshold ≥ 0.5 → atRisk = true.          │
+ *   ├────────────────────────────────────────────────────────────────────────────┤
+ *   │  LAYER 2 — MLRiskScorer  (gRPC client to python-predictor :50052, opt-in) │
+ *   │  Enabled via ML_RISK_SCORER_ENABLED=true. Calls PredictorService via      │
+ *   │  gRPC with a 500 ms deadline (XGBoost 14-feature classifier + optional     │
+ *   │  LSTM memory-forecast bump). On model_trained=false, timeout, or error,   │
+ *   │  synchronously delegates to Layer 1 RuleBasedRiskScorer as circuit-breaker│
+ *   └────────────────────────────────────────────────────────────────────────────┘
  * </pre>
  *
- * <p><b>Why two layers?</b> Layer 1 (this interface) provides deterministic, real-time protection
- * with no external dependencies — a battery event or rising RTT trend triggers immediate migration
- * within the same 4-second monitoring cycle. Layer 2 (python-predictor/) provides broader learned
- * generalisation across the 14-feature telemetry space, reaching ROC-AUC ≈ 0.91 on physical-host
- * telemetry and ≈ 0.66 on cloud workload traces (Alibaba PAI) where the correlation between workload
- * state and hardware failure is inherently weaker.
+ * <p><b>Why two layers?</b> Layer 1 provides deterministic, real-time protection within every
+ * 4-second monitoring cycle with zero external dependencies. Layer 2 ({@code MLRiskScorer} +
+ * {@code python-predictor/}) adds learned XGBoost classification and sequential LSTM load
+ * forecasting over gRPC, while guaranteeing instant fallback to Layer 1 whenever ML is disabled,
+ * untrained, or unavailable.
  *
- * <p><b>Reviewer note (IEEE submission):</b> The 76.27% held-out accuracy figure cited in the paper
- * refers to the <em>Layer 2 XGBoost classifier</em> ({@code python-predictor/train_risk_model.py})
- * evaluated on a machine-held-out split of the Alibaba trace. It does NOT apply to Layer 1; Layer 1
- * is deterministic and has no "accuracy" in the ML sense — it always fires exactly when its three
- * threshold conditions are met. The two layers must not be conflated in the paper's evaluation section.
- *
- * <p>{@link RuleBasedRiskScorer} implements this interface now, with hand-tuned thresholds, as the
- * production Layer 1 scorer. Once real outcome data has been collected (Stage E), an
- * {@code MLRiskScorer implements RiskScorer} can be swapped in for {@code RiskMonitor} with zero
- * caller-side changes — this interface is intentionally the seam.
+ * <p><b>Reviewer note (IEEE submission):</b> Checked-in {@code python-predictor/model/risk_model.json}
+ * reports 73.40% validation accuracy (73.69% train) across 35,000 example-split Alibaba rows, whereas
+ * the strict machine-held-out protocol across 300,000 rows in
+ * {@code python-predictor/benchmark_alibaba_trace.py} reports 0.6632 ROC-AUC / 61.77% accuracy on
+ * workload outcomes. Neither figure applies to Layer 1 {@link RuleBasedRiskScorer}, which is
+ * deterministic and evaluated separately on host degradation telemetry in
+ * {@code benchmarks/risk_classification_benchmark.py}. See {@code docs/MEASUREMENT_NOTES.md}.
  */
 public interface RiskScorer {
 

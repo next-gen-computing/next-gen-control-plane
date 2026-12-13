@@ -175,3 +175,24 @@ jobs:
         cd java-control-plane
         # Add spotless or checkstyle here when configured
         echo "Code formatting check placeholder"
+
+  build-web-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Node.js 24
+      uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+        cache: 'npm'
+        cache-dependency-path: web-ui/package-lock.json
+
+    - name: Install, Lint & Build Next.js Web UI
+      working-directory: web-ui
+      run: |
+        npm ci
+        npm run lint
+        npm run build
+

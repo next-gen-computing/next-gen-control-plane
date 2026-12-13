@@ -12,6 +12,7 @@ import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
 import io.grpc.stub.StreamObserver;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -32,6 +33,29 @@ class ControlPlaneClientLeaderRedirectTest {
 
     private final List<Server> servers = new java.util.ArrayList<>();
     private final List<ManagedChannel> channels = new java.util.ArrayList<>();
+
+    @BeforeAll
+    static void warmUpNettyAndGrpc() throws Exception {
+        // Warm up Netty/gRPC classes once before timed 4s Deadline tests run so cold classloading on
+        // loaded Windows CI runners does not eat >2s out of a single test method's 4s budget.
+        Server s = io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder
+                .forAddress(new java.net.InetSocketAddress("127.0.0.1", 0))
+                .addService(new ControlPlaneServiceGrpc.ControlPlaneServiceImplBase() {})
+                .build().start();
+        ManagedChannel c = io.grpc.ManagedChannelBuilder
+                .forAddress("127.0.0.1", s.getPort()).usePlaintext().build();
+        try {
+            c.getState(true);
+            long deadline = System.currentTimeMillis() + 5_000L;
+            while (c.getState(false) != io.grpc.ConnectivityState.READY
+                    && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20);
+            }
+        } finally {
+            c.shutdownNow().awaitTermination(2, TimeUnit.SECONDS);
+            s.shutdownNow().awaitTermination(2, TimeUnit.SECONDS);
+        }
+    }
 
     @AfterEach
     void tearDown() throws Exception {
@@ -80,10 +104,11 @@ class ControlPlaneClientLeaderRedirectTest {
      */
     private ControlPlaneEndpoints.HostPort startServer(ControlPlaneServiceGrpc.ControlPlaneServiceImplBase impl)
             throws Exception {
-        Server server = io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder.forPort(0)
+        Server server = io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder
+                .forAddress(new java.net.InetSocketAddress("127.0.0.1", 0))
                 .addService(impl).build().start();
         servers.add(server);
-        return new ControlPlaneEndpoints.HostPort("localhost", server.getPort());
+        return new ControlPlaneEndpoints.HostPort("127.0.0.1", server.getPort());
     }
 
     private ControlPlaneClient clientFor(ControlPlaneEndpoints endpoints) {
@@ -119,7 +144,7 @@ class ControlPlaneClientLeaderRedirectTest {
         // A follower whose hint points at a port nothing is listening on.
         ControlPlaneEndpoints.HostPort deadHintTarget;
         try (java.net.ServerSocket probe = new java.net.ServerSocket(0)) {
-            deadHintTarget = new ControlPlaneEndpoints.HostPort("localhost", probe.getLocalPort());
+            deadHintTarget = new ControlPlaneEndpoints.HostPort("127.0.0.1", probe.getLocalPort());
         } // closed immediately — guaranteed nothing listens here now
         ControlPlaneEndpoints.HostPort followerAddr = startFollower("stale=" + deadHintTarget);
 

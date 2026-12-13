@@ -3,6 +3,8 @@ package com.nextgen.controlplane.api;
 import com.nextgen.controlplane.NodeRecord;
 import com.nextgen.controlplane.NodeRegistry;
 import com.nextgen.controlplane.db.NodeRepository;
+import com.nextgen.controlplane.task.TaskRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -24,10 +26,19 @@ public class NodeController {
 
     private final NodeRegistry nodeRegistry;
     private final NodeRepository nodeRepository;
+    private final TaskRegistry taskRegistry;
 
     public NodeController(NodeRegistry nodeRegistry, NodeRepository nodeRepository) {
+        this(nodeRegistry, nodeRepository, null);
+    }
+
+    @Autowired
+    public NodeController(NodeRegistry nodeRegistry,
+                          NodeRepository nodeRepository,
+                          @Autowired(required = false) TaskRegistry taskRegistry) {
         this.nodeRegistry = nodeRegistry;
         this.nodeRepository = nodeRepository;
+        this.taskRegistry = taskRegistry;
     }
 
     /**
@@ -40,7 +51,7 @@ public class NodeController {
         long now = System.currentTimeMillis();
 
         List<Map<String, Object>> nodeMaps = nodes.stream()
-                .map(n -> nodeToMap(n, now))
+                .map(n -> nodeToMap(n, now, taskRegistry))
                 .toList();
 
         long alive = nodes.stream().filter(n -> n.getStatus().name().equals("ALIVE")).count();
@@ -55,17 +66,18 @@ public class NodeController {
                 .mapToDouble(NodeRecord::getMemoryUsage)
                 .average().orElse(Double.NaN);
 
-        return ResponseEntity.ok(Map.of(
-                "timestamp", now,
-                "nodes", nodeMaps,
-                "summary", Map.of(
-                        "totalNodes", nodes.size(),
-                        "aliveNodes", alive,
-                        "deadNodes", nodes.size() - alive,
-                        "avgCpu", Double.isNaN(avgCpu) ? null : Math.round(avgCpu * 100.0) / 100.0,
-                        "avgMemory", Double.isNaN(avgMem) ? null : Math.round(avgMem * 100.0) / 100.0
-                )
-        ));
+        Map<String, Object> summary = new java.util.LinkedHashMap<>();
+        summary.put("totalNodes", nodes.size());
+        summary.put("aliveNodes", alive);
+        summary.put("deadNodes", nodes.size() - alive);
+        summary.put("avgCpu", Double.isNaN(avgCpu) ? null : Math.round(avgCpu * 100.0) / 100.0);
+        summary.put("avgMemory", Double.isNaN(avgMem) ? null : Math.round(avgMem * 100.0) / 100.0);
+
+        Map<String, Object> response = new java.util.LinkedHashMap<>();
+        response.put("timestamp", now);
+        response.put("nodes", nodeMaps);
+        response.put("summary", summary);
+        return ResponseEntity.ok(response);
     }
 
     /**
@@ -73,14 +85,14 @@ public class NodeController {
      * Checks in-memory registry first; falls back to DB if not found live.
      */
     @GetMapping("/{nodeId}")
-    public ResponseEntity<?> getNode(@PathVariable String nodeId) {
+    public ResponseEntity<?> getNode(@PathVariable("nodeId") String nodeId) {
         long now = System.currentTimeMillis();
         return nodeRegistry.snapshot().stream()
                 .filter(n -> n.getNodeId().equals(nodeId))
                 .findFirst()
-                .map(n -> ResponseEntity.ok(nodeToMap(n, now)))
+                .map(n -> ResponseEntity.ok(nodeToMap(n, now, taskRegistry)))
                 .orElseGet(() -> nodeRepository.findById(nodeId)
-                        .map(n -> ResponseEntity.ok(nodeToMap(n, now)))
+                        .map(n -> ResponseEntity.ok(nodeToMap(n, now, taskRegistry)))
                         .orElse(ResponseEntity.notFound().build()));
     }
 
@@ -88,14 +100,14 @@ public class NodeController {
      * GET /api/v1/nodes/status/{status} — filter by status (ALIVE, DEAD, etc.)
      */
     @GetMapping("/status/{status}")
-    public ResponseEntity<List<Map<String, Object>>> listByStatus(@PathVariable String status) {
+    public ResponseEntity<List<Map<String, Object>>> listByStatus(@PathVariable("status") String status) {
         // findByStatus returns raw DB row maps — returned directly as JSON
         return ResponseEntity.ok(nodeRepository.findByStatus(status.toUpperCase()));
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
-    private static Map<String, Object> nodeToMap(NodeRecord n, long now) {
+    private static Map<String, Object> nodeToMap(NodeRecord n, long now, TaskRegistry taskRegistry) {
         Map<String, Object> map = new java.util.LinkedHashMap<>();
         map.put("nodeId", n.getNodeId());
         map.put("hostname", n.getHostname());
@@ -117,9 +129,9 @@ public class NodeController {
         map.put("riskReasons", n.getRiskReasons());
         map.put("riskAssessedAtMillis", n.getRiskAssessedAtMillis());
 
-        Map<String, Object> active = CustomTaskExecutionController.getActiveTaskForNode(n.getNodeId());
+        Map<String, Object> active = CustomTaskExecutionController.getActiveTaskForNode(n.getNodeId(), taskRegistry);
         if (active == null) {
-            active = CustomTaskExecutionController.getActiveTaskForNode(n.getHostname());
+            active = CustomTaskExecutionController.getActiveTaskForNode(n.getHostname(), taskRegistry);
         }
         if (active != null) {
             map.put("activeTask", active);

@@ -16,7 +16,11 @@ public enum TaskKindDomain {
 
     /** One service from a distributed docker-compose-style project — see
      * {@code com.nextgen.agent.task.DockerComposeServiceExecutor} for the payload JSON shape. */
-    DOCKER_COMPOSE_SERVICE(ControlPlaneProto.TaskKind.TASK_KIND_DOCKER_COMPOSE_SERVICE);
+    DOCKER_COMPOSE_SERVICE(ControlPlaneProto.TaskKind.TASK_KIND_DOCKER_COMPOSE_SERVICE),
+
+    /** Generic real-world workload (scripts, folders, datasets, binaries) executed in an isolated
+     * temp workspace on the assigned worker node — see {@code com.nextgen.agent.task.CustomWorkloadExecutor}. */
+    CUSTOM_WORKLOAD(ControlPlaneProto.TaskKind.TASK_KIND_CUSTOM_WORKLOAD);
 
     private final ControlPlaneProto.TaskKind protoValue;
 
@@ -41,6 +45,7 @@ public enum TaskKindDomain {
         return switch (proto) {
             case TASK_KIND_PRIME_COUNT_RANGE -> PRIME_COUNT_RANGE;
             case TASK_KIND_DOCKER_COMPOSE_SERVICE -> DOCKER_COMPOSE_SERVICE;
+            case TASK_KIND_CUSTOM_WORKLOAD -> CUSTOM_WORKLOAD;
             default -> null;
         };
     }

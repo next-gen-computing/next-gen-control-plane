@@ -3,6 +3,7 @@ package com.nextgen.agent;
 import com.google.protobuf.ByteString;
 import com.nextgen.agent.docker.DockerStateChannelClient;
 import com.nextgen.agent.docker.DockerStateCollector;
+import com.nextgen.agent.task.CustomWorkloadExecutor;
 import com.nextgen.agent.task.DockerComposeServiceExecutor;
 import com.nextgen.agent.task.NodeBuildContextStore;
 import com.nextgen.agent.task.PrimeRangeCounterExecutor;
@@ -257,7 +258,8 @@ public class NodeAgent {
         Map<TaskKindDomain, TaskExecutor> executors = Map.of(
                 TaskKindDomain.PRIME_COUNT_RANGE, new PrimeRangeCounterExecutor(),
                 TaskKindDomain.DOCKER_COMPOSE_SERVICE,
-                new DockerComposeServiceExecutor(buildContextStore, connection));
+                new DockerComposeServiceExecutor(buildContextStore, connection),
+                TaskKindDomain.CUSTOM_WORKLOAD, new CustomWorkloadExecutor());
         TaskChannelClient taskChannelClient = new TaskChannelClient(
                 connection, nodeId, executors, backoff, buildContextStore);
         taskChannelClient.start();

@@ -16,11 +16,12 @@ Fixes #(issue number)
 
 ## How Has This Been Tested?
 
-Please describe the tests that you ran to verify your changes:
+Please describe the checks that you ran to verify your changes:
 
-- [ ] Unit tests pass (`mvn test` in java-control-plane/)
-- [ ] Integration test passes (`python scripts/integration-test.py`)
-- [ ] Manual testing completed (list steps below)
+- [ ] Java modules build & pass (`mvn install` across `java-control-plane`, `desktop-ui`, `cli`)
+- [ ] Python predictor tests pass (`cd python-predictor && pytest tests/ -v`)
+- [ ] Web UI passes (`cd web-ui && npm run lint && npm audit`)
+- [ ] Integration / live verification completed (list steps below)
 
 **Manual Testing Steps:**
 1. 
@@ -29,16 +30,15 @@ Please describe the tests that you ran to verify your changes:
 
 ## Checklist
 
-- [ ] My code follows the style guidelines of this project (see CONTRIBUTING.md)
+- [ ] My code follows the style and commit conventions of this project (see [CONTRIBUTING.md](../CONTRIBUTING.md))
 - [ ] I have performed a self-review of my own code
-- [ ] I have commented my code, particularly in hard-to-understand areas
-- [ ] I have made corresponding changes to the documentation
-- [ ] My changes generate no new warnings
-- [ ] I have added tests that prove my fix is effective or that my feature works
-- [ ] New and existing unit tests pass locally with my changes
-- [ ] I have updated CHANGELOG.md under [Unreleased]
-- [ ] All metrics are real OS readings (no fake data)
-- [ ] Thread safety considered (volatile, AtomicInteger, etc.)
+- [ ] I have made corresponding changes to documentation (`README.md`, `SECURITY.md`, etc.)
+- [ ] My changes generate no new compiler, linter, or Dependabot warnings
+- [ ] I have added tests that verify my fix or feature against real components
+- [ ] New and existing tests pass with JaCoCo coverage gates met (`55%` core / `30%` desktop-ui)
+- [ ] I have updated `CHANGELOG.md` under `[Unreleased]`
+- [ ] All metrics represent real telemetry (`cpu_available=false` when unavailable, never fabricated)
+- [ ] Thread safety & gRPC/mTLS invariants considered (`ConcurrentHashMap.compute`, server fencing, no plaintext tokens in proto/logs)
 
 ## Screenshots (if applicable)
 

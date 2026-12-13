@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.nextgen.agent.task.CustomWorkloadExecutor;
 import com.nextgen.controlplane.ControlPlaneWriter;
 import com.nextgen.controlplane.EnvConfig;
 import com.nextgen.controlplane.NodeRecord;
@@ -24,6 +25,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -151,6 +153,7 @@ public final class JobCoordinator {
         return switch (kind) {
             case PRIME_COUNT_RANGE -> submitPrimeCountJob(jobId, payloadJson, subTaskCount);
             case DOCKER_COMPOSE_SERVICE -> submitDockerComposeJob(jobId, payloadJson);
+            case CUSTOM_WORKLOAD -> submitCustomWorkloadJob(jobId, payloadJson, subTaskCount);
         };
     }
 
@@ -847,6 +850,7 @@ public final class JobCoordinator {
         String combinedResultJson = switch (job.getKind()) {
             case PRIME_COUNT_RANGE -> reducePrimeCountResult(subTasks, completedCount, failedCount);
             case DOCKER_COMPOSE_SERVICE -> reduceDockerComposeResult(subTasks, completedCount, failedCount);
+            case CUSTOM_WORKLOAD -> reduceCustomWorkloadResult(subTasks, completedCount, failedCount);
         };
 
         // Two sub-tasks can turn terminal at nearly the same instant (e.g. two different nodes'
@@ -925,6 +929,247 @@ public final class JobCoordinator {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    /**
+     * Distributes an arbitrary real-world workload (folder, script, dataset) across healthy
+     * worker nodes using {@link NodeCapacityScorer} weights. Supports explicit node selection via
+     * {@code target_node_ids} / {@code target_node_id}, automatic multi-node fan-out when
+     * {@code subTaskCount <= 0}, and capacity-weighted dataset line partitioning for CSV/TSV/text files.
+     */
+    private JobRecord submitCustomWorkloadJob(String jobId, String payloadJson, int requestedSubTaskCount) {
+        JsonNode payload;
+        try {
+            payload = MAPPER.readTree(payloadJson);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("invalid payload JSON: " + e.getMessage());
+        }
+        String entrypoint = payload.path("entrypoint").asText("");
+        JsonNode filesNode = payload.path("files");
+        if (entrypoint.isBlank() && (!filesNode.isArray() || filesNode.isEmpty())) {
+            throw new IllegalArgumentException("CUSTOM_WORKLOAD requires 'entrypoint' or non-empty 'files'");
+        }
+        if (entrypoint.isBlank() && filesNode.isArray() && !filesNode.isEmpty()) {
+            entrypoint = filesNode.get(0).path("name").asText("");
+        }
+
+        List<String> requestedTargets = new ArrayList<>();
+        JsonNode targetsArray = payload.has("target_node_ids")
+                ? payload.get("target_node_ids") : payload.get("targetNodeIds");
+        if (targetsArray != null && targetsArray.isArray()) {
+            for (JsonNode n : targetsArray) {
+                String id = n.asText("").trim();
+                if (!id.isBlank()) {
+                    requestedTargets.add(id);
+                }
+            }
+        }
+        String singleTarget = payload.has("target_node_id")
+                ? payload.path("target_node_id").asText("").trim()
+                : payload.path("targetNodeId").asText("").trim();
+        if (!singleTarget.isBlank() && !requestedTargets.contains(singleTarget)) {
+            requestedTargets.add(singleTarget);
+        }
+
+        List<NodeRecord> allAlive = nodeRegistry.aliveSnapshot();
+        List<NodeRecord> candidates;
+        if (!requestedTargets.isEmpty()) {
+            candidates = allAlive.stream()
+                    .filter(n -> requestedTargets.contains(n.getNodeId())
+                            || requestedTargets.contains(n.getHostname()))
+                    .toList();
+        } else {
+            candidates = allAlive;
+        }
+
+        int subTaskCount = requestedSubTaskCount > 0
+                ? requestedSubTaskCount
+                : Math.max(1, candidates.size());
+
+        List<NodeRecord> assignment = candidates.isEmpty()
+                ? Collections.emptyList()
+                : assignNodesByCapacity(candidates, subTaskCount);
+
+        List<Double> slotWeights = new ArrayList<>(subTaskCount);
+        double weightSum = 0.0;
+        for (int i = 0; i < subTaskCount; i++) {
+            double w = i < assignment.size() ? capacityScorer.scoreCapacity(assignment.get(i)) : 1.0;
+            slotWeights.add(w);
+            weightSum += w;
+        }
+
+        List<long[]> lineSlices = computeDatasetLineSlices(entrypoint, filesNode, slotWeights, payload);
+
+        List<String> taskIds = new ArrayList<>(subTaskCount);
+        List<String> subPayloads = new ArrayList<>(subTaskCount);
+        for (int i = 0; i < subTaskCount; i++) {
+            String taskId = jobId + "-" + i;
+            ObjectNode sub = (payload.isObject() ? (ObjectNode) payload.deepCopy() : MAPPER.createObjectNode());
+            sub.put("job_id", jobId);
+            sub.put("entrypoint", entrypoint);
+            sub.put("shard_index", i);
+            sub.put("shard_total", subTaskCount);
+            sub.put("shard_weight", weightSum > 0 ? slotWeights.get(i) / weightSum : (1.0 / subTaskCount));
+            if (lineSlices != null && i < lineSlices.size()) {
+                sub.put("line_start", lineSlices.get(i)[0]);
+                sub.put("line_end", lineSlices.get(i)[1]);
+            }
+            taskIds.add(taskId);
+            subPayloads.add(sub.toString());
+        }
+
+        if (writer != null) {
+            List<ControlPlaneWriter.JobSubTaskPlan> plan = new ArrayList<>(taskIds.size());
+            for (int i = 0; i < taskIds.size(); i++) {
+                plan.add(new ControlPlaneWriter.JobSubTaskPlan(taskIds.get(i), subPayloads.get(i)));
+            }
+            writer.submitJob(jobId, TaskKindDomain.CUSTOM_WORKLOAD, plan);
+        } else {
+            for (int i = 0; i < taskIds.size(); i++) {
+                taskRegistry.createAndQueue(taskIds.get(i), jobId, TaskKindDomain.CUSTOM_WORKLOAD, subPayloads.get(i));
+            }
+            jobRegistry.createJob(jobId, TaskKindDomain.CUSTOM_WORKLOAD, taskIds);
+        }
+        LOG.info("📦 Custom workload job {} split into {} capacity-weighted shard(s) (entrypoint='{}', candidates={})",
+                jobId, taskIds.size(), entrypoint, candidates.size());
+
+        for (int i = 0; i < taskIds.size(); i++) {
+            if (candidates.isEmpty()) {
+                String reason = requestedTargets.isEmpty()
+                        ? "FAILED — no alive worker nodes available"
+                        : "FAILED — requested target node(s) " + requestedTargets + " not alive";
+                if (writer != null) {
+                    writer.markTaskFailed(taskIds.get(i), "", reason);
+                } else {
+                    taskRegistry.markFailed(taskIds.get(i), "", reason);
+                }
+                taskRegistry.get(taskIds.get(i)).ifPresent(this::onSubTaskTerminal);
+            } else {
+                dispatchToNode(taskIds.get(i), assignment.get(i).getNodeId());
+            }
+        }
+        return jobRegistry.get(jobId).orElseThrow();
+    }
+
+    private static List<long[]> computeDatasetLineSlices(
+            String entrypoint, JsonNode filesNode, List<Double> slotWeights, JsonNode payload) {
+        if (payload.has("line_start") || payload.has("lineStart") || slotWeights.size() <= 1) {
+            return null;
+        }
+        String lower = entrypoint.toLowerCase(Locale.ROOT);
+        boolean isTabular = lower.endsWith(".csv") || lower.endsWith(".tsv");
+        boolean isTextDataset = isTabular || lower.endsWith(".txt")
+                || lower.endsWith(".log") || lower.endsWith(".jsonl");
+        if (!isTextDataset || !filesNode.isArray()) {
+            return null;
+        }
+        String entryBase = entrypoint.replace('\\', '/');
+        if (entryBase.contains("/")) {
+            entryBase = entryBase.substring(entryBase.lastIndexOf('/') + 1);
+        }
+        for (JsonNode f : filesNode) {
+            String name = f.path("name").asText("").replace('\\', '/');
+            String base = name.contains("/") ? name.substring(name.lastIndexOf('/') + 1) : name;
+            if (name.equals(entrypoint.replace('\\', '/')) || base.equals(entryBase)) {
+                String content = f.path("content").asText("");
+                if (content.isEmpty()) return null;
+                int totalLines = content.split("\r?\n", -1).length;
+                if (content.endsWith("\n")) totalLines--;
+                int dataLines = Math.max(0, totalLines - (isTabular && totalLines > 0 ? 1 : 0));
+                if (dataLines <= 0) return null;
+                return splitRangeWeighted(0, dataLines, slotWeights);
+            }
+        }
+        return null;
+    }
+
+    private String reduceCustomWorkloadResult(List<TaskRecord> subTasks, int completedCount, int failedCount) {
+        ArrayNode shardsArray = MAPPER.createArrayNode();
+        StringBuilder combinedStdout = new StringBuilder();
+        Map<String, Double> summedNumericCols = new LinkedHashMap<>();
+        Map<String, Long> summedNumericCounts = new LinkedHashMap<>();
+        long totalDurationMs = 0L;
+
+        for (TaskRecord subTask : subTasks) {
+            ObjectNode shard = shardsArray.addObject();
+            shard.put("task_id", subTask.getTaskId());
+            shard.put("node_id", subTask.getAssignedNodeId());
+            String hostname = nodeRegistry.get(subTask.getAssignedNodeId())
+                    .map(NodeRecord::getHostname).orElse("");
+            shard.put("hostname", hostname);
+            shard.put("state", subTask.getState().name());
+            long dur = subTask.getCompletedAtMillis() > 0 && subTask.getDispatchedAtMillis() > 0
+                    ? subTask.getCompletedAtMillis() - subTask.getDispatchedAtMillis() : 0L;
+
+            if (subTask.getState() == TaskStateDomain.COMPLETED && !subTask.getResultJson().isBlank()) {
+                try {
+                    JsonNode res = MAPPER.readTree(subTask.getResultJson());
+                    long measuredDur = res.path("duration_ms").asLong(dur);
+                    totalDurationMs += measuredDur;
+                    shard.put("duration_ms", measuredDur);
+                    shard.put("exit_code", res.path("exit_code").asInt(0));
+                    shard.put("stdout", res.path("stdout").asText(""));
+                    shard.put("stderr", res.path("stderr").asText(""));
+                    shard.put("sha256", res.path("sha256").asText(""));
+                    shard.put("shard_index", res.path("shard_index").asInt(0));
+                    shard.put("shard_total", res.path("shard_total").asInt(subTasks.size()));
+                    shard.put("shard_weight", res.path("shard_weight").asDouble(1.0));
+                    if (!res.path("worker_hostname").asText().isBlank()) {
+                        shard.put("hostname", res.path("worker_hostname").asText());
+                    }
+                    String out = res.path("stdout").asText("");
+                    if (!out.isBlank()) {
+                        if (!combinedStdout.isEmpty()) combinedStdout.append('\n');
+                        combinedStdout.append("[node=").append(subTask.getAssignedNodeId())
+                                .append(" task=").append(subTask.getTaskId()).append("]\n").append(out);
+                    }
+                    JsonNode metrics = res.path("metrics");
+                    if (metrics.isObject()) {
+                        shard.set("metrics", metrics);
+                        JsonNode sums = metrics.path("numeric_sums");
+                        JsonNode counts = metrics.path("numeric_counts");
+                        if (sums.isObject() && counts.isObject()) {
+                            sums.properties().forEach(e ->
+                                    summedNumericCols.merge(e.getKey(), e.getValue().asDouble(0.0), Double::sum));
+                            counts.properties().forEach(e ->
+                                    summedNumericCounts.merge(e.getKey(), e.getValue().asLong(0L), Long::sum));
+                        }
+                    }
+                } catch (Exception ignored) {
+                    shard.put("duration_ms", dur);
+                    shard.put("stdout", subTask.getResultJson());
+                }
+            } else {
+                shard.put("duration_ms", dur);
+                shard.put("error", subTask.getError());
+            }
+        }
+
+        if (!summedNumericCols.isEmpty()) {
+            combinedStdout.append("\n=== Cluster-Wide Reduced Dataset Totals ===\n");
+            for (var entry : summedNumericCols.entrySet()) {
+                long cnt = summedNumericCounts.getOrDefault(entry.getKey(), 0L);
+                double avg = cnt > 0 ? entry.getValue() / cnt : 0.0;
+                combinedStdout.append(String.format(Locale.ROOT, "  %s: sum=%.4f, avg=%.4f (n=%d)%n",
+                        entry.getKey(), entry.getValue(), avg, cnt));
+            }
+        }
+
+        String finalOut = combinedStdout.toString();
+        ObjectNode root = MAPPER.createObjectNode();
+        root.put("sub_task_count", subTasks.size());
+        root.put("completed_count", completedCount);
+        root.put("failed_count", failedCount);
+        root.put("total_duration_ms", totalDurationMs);
+        root.put("combined_stdout", finalOut);
+        root.put("sha256", CustomWorkloadExecutor.sha256Hex(finalOut));
+        if (!summedNumericCols.isEmpty()) {
+            ObjectNode agg = root.putObject("aggregated_metrics");
+            agg.set("numeric_sums", MAPPER.valueToTree(summedNumericCols));
+            agg.set("numeric_counts", MAPPER.valueToTree(summedNumericCounts));
+        }
+        root.set("shards", shardsArray);
+        return root.toString();
     }
 
     /**

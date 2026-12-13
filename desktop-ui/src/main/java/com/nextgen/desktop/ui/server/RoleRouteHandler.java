@@ -1,12 +1,24 @@
 package com.nextgen.desktop.ui.server;
 
 import com.nextgen.agent.AgentCredentials;
+import com.nextgen.agent.BackoffPolicy;
+import com.nextgen.agent.ControlPlaneConnection;
 import com.nextgen.agent.DockerCapabilityDetector;
 import com.nextgen.agent.MetricReading;
 import com.nextgen.agent.NodeAgent;
 import com.nextgen.agent.SystemMetricsReader;
+import com.nextgen.agent.docker.DockerStateChannelClient;
+import com.nextgen.agent.docker.DockerStateCollector;
+import com.nextgen.agent.task.CustomWorkloadExecutor;
+import com.nextgen.agent.task.DockerComposeServiceExecutor;
+import com.nextgen.agent.task.NodeBuildContextStore;
+import com.nextgen.agent.task.PrimeRangeCounterExecutor;
+import com.nextgen.agent.task.TaskChannelClient;
+import com.nextgen.agent.task.TaskExecutor;
+import com.nextgen.controlplane.ControlPlaneEndpoints;
 import com.nextgen.controlplane.ControlPlaneServer;
 import com.nextgen.controlplane.EnvConfig;
+import com.nextgen.controlplane.task.TaskKindDomain;
 import com.nextgen.desktop.ui.client.ControlPlaneUnavailableException;
 import com.nextgen.desktop.ui.client.ConnectionDiagnostics;
 import com.nextgen.desktop.ui.client.ErrorCategory;
@@ -68,6 +80,9 @@ public class RoleRouteHandler implements HttpHandler {
     private final BiConsumer<String, String> onConnected;
 
     private volatile ScheduledExecutorService heartbeatScheduler;
+    private volatile ControlPlaneConnection workerConnection;
+    private volatile TaskChannelClient taskChannelClient;
+    private volatile DockerStateChannelClient dockerStateChannelClient;
     private volatile String registeredNodeId;
 
     /** @param onConnected called with (role, serverId) once onboarding succeeds. */
@@ -642,9 +657,11 @@ public class RoleRouteHandler implements HttpHandler {
             hostname = "unknown-node";
         }
         String nodeId = hostname;
+        AgentCredentials enrolledCredentials = null;
 
         if (wantsEnrollment) {
             AgentCredentials credentials = AgentCredentials.fromEnvironment();
+            enrolledCredentials = credentials;
             try {
                 // Makes the token from this specific attempt visible to ensureEnrolled without
                 // requiring the user to have set an environment variable before launching the app —
@@ -701,8 +718,60 @@ public class RoleRouteHandler implements HttpHandler {
             return ConnectOutcome.failure(category, "Connected, but registration failed: " + reason);
         }
 
+        String effectiveNodeId = (registeredNodeId != null && !registeredNodeId.isBlank()) ? registeredNodeId : nodeId;
+        startWorkerChannels(
+                ControlPlaneEndpoints.single(address.host(), address.port()),
+                wantsEnrollment,
+                enrolledCredentials,
+                effectiveNodeId,
+                capabilities.getDockerAvailable());
         startHeartbeats();
         return ConnectOutcome.success("node", address.toString());
+    }
+
+    private void startWorkerChannels(ControlPlaneEndpoints endpoints,
+                                     boolean tlsEnabled,
+                                     AgentCredentials credentials,
+                                     String nodeId,
+                                     boolean dockerAvailable) {
+        stopWorkerChannels();
+        ControlPlaneConnection conn = new ControlPlaneConnection(endpoints, tlsEnabled, credentials);
+        BackoffPolicy backoff = new BackoffPolicy(1_000L, 30_000L, 2.0, 0.25);
+        NodeBuildContextStore buildContextStore = new NodeBuildContextStore();
+        Map<TaskKindDomain, TaskExecutor> executors = Map.of(
+                TaskKindDomain.PRIME_COUNT_RANGE, new PrimeRangeCounterExecutor(),
+                TaskKindDomain.DOCKER_COMPOSE_SERVICE, new DockerComposeServiceExecutor(buildContextStore, conn),
+                TaskKindDomain.CUSTOM_WORKLOAD, new CustomWorkloadExecutor());
+
+        TaskChannelClient taskClient = new TaskChannelClient(conn, nodeId, executors, backoff, buildContextStore);
+        taskClient.start();
+
+        DockerStateChannelClient dockerClient = null;
+        if (dockerAvailable) {
+            dockerClient = new DockerStateChannelClient(conn, nodeId, new DockerStateCollector(), backoff);
+            dockerClient.start();
+        }
+
+        this.workerConnection = conn;
+        this.taskChannelClient = taskClient;
+        this.dockerStateChannelClient = dockerClient;
+        LOG.info("🔌 Worker TaskChannel started for Desktop UI node '{}' (tls={}, docker={})",
+                nodeId, tlsEnabled, dockerAvailable);
+    }
+
+    private void stopWorkerChannels() {
+        if (taskChannelClient != null) {
+            taskChannelClient.shutdown();
+            taskChannelClient = null;
+        }
+        if (dockerStateChannelClient != null) {
+            dockerStateChannelClient.shutdown();
+            dockerStateChannelClient = null;
+        }
+        if (workerConnection != null) {
+            workerConnection.shutdown();
+            workerConnection = null;
+        }
     }
 
     // ── Heartbeat sender (node mode only) ──────────────────────────────────
@@ -762,8 +831,9 @@ public class RoleRouteHandler implements HttpHandler {
         }
     }
 
-    /** Stops the heartbeat scheduler, if one was ever started. Called from {@code LocalUiServer.stop()}. */
+    /** Stops the heartbeat scheduler and worker channels, if started. Called from {@code LocalUiServer.stop()}. */
     void stop() {
+        stopWorkerChannels();
         if (heartbeatScheduler != null) {
             heartbeatScheduler.shutdown();
             try {

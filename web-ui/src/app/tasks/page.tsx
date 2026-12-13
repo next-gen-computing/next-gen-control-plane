@@ -2,9 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { Shell } from "@/components/Shell";
-import { getApiBase } from "@/lib/utils";
-
-const API = getApiBase();
+import { API_CHANGE_EVENT, getApiBase } from "@/lib/utils";
 
 interface Task {
   taskId: string; jobId: string; kind: string; state: string;
@@ -45,13 +43,15 @@ export default function TasksPage() {
   const [pages, setPages]     = useState(1);
   const [filter, setFilter]   = useState("");
   const [loading, setLoading] = useState(true);
+  const [nowMs, setNowMs]     = useState<number>(() => Date.now());
 
   const fetch_ = useCallback(async () => {
     setLoading(true);
+    const api = getApiBase();
     try {
       const [tRes, sRes] = await Promise.all([
-        fetch(`${API}/api/v1/tasks?page=${page}&size=40${filter ? `&state=${filter}` : ""}`),
-        fetch(`${API}/api/v1/tasks/stats`),
+        fetch(`${api}/api/v1/tasks?page=${page}&size=40${filter ? `&state=${filter}` : ""}`),
+        fetch(`${api}/api/v1/tasks/stats`),
       ]);
       if (tRes.ok) {
         const d = await tRes.json();
@@ -61,7 +61,16 @@ export default function TasksPage() {
     } finally { setLoading(false); }
   }, [page, filter]);
 
-  useEffect(() => { fetch_(); }, [fetch_]);
+  useEffect(() => {
+    const initId = setTimeout(fetch_, 0);
+    const tickId = setInterval(() => setNowMs(Date.now()), 1000);
+    window.addEventListener(API_CHANGE_EVENT, fetch_);
+    return () => {
+      clearTimeout(initId);
+      clearInterval(tickId);
+      window.removeEventListener(API_CHANGE_EVENT, fetch_);
+    };
+  }, [fetch_]);
 
   return (
     <Shell>
@@ -139,7 +148,7 @@ export default function TasksPage() {
                     {tasks.map(t => {
                       const dur = t.completedAtMs && t.dispatchedAtMs
                         ? t.completedAtMs - t.dispatchedAtMs
-                        : t.dispatchedAtMs ? Date.now() - t.dispatchedAtMs : 0;
+                        : t.dispatchedAtMs ? Math.max(0, nowMs - t.dispatchedAtMs) : 0;
                       return (
                         <tr key={t.taskId}>
                           <td><span className="mono">{t.taskId.slice(0, 16)}…</span></td>

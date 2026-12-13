@@ -6,6 +6,7 @@ import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -71,18 +72,29 @@ public final class RaftLeaderRedirectInterceptor implements ServerInterceptor {
             return next.startCall(call, headers);
         }
 
-        Metadata trailers = new Metadata();
-        if (!status.leaderId().isEmpty() && !status.leaderAddress().isEmpty()) {
-            trailers.put(LEADER_HINT, status.leaderId() + "=" + status.leaderAddress());
-        }
-        trailers.put(RAFT_TERM, Long.toString(status.term()));
         LOG.debug("Rejecting {} — not the leader (role={}, term={}, leader={})",
                 method, status.role(), status.term(), status.leaderId());
-        call.close(Status.UNAVAILABLE.withDescription("NOT_LEADER"), trailers);
+        StatusRuntimeException notLeader = notLeaderException(status);
+        call.close(notLeader.getStatus(), notLeader.getTrailers());
         // MUST NOT be null: gRPC dereferences the returned listener and NPEs if it is.
         return new ForwardingServerCallListener.SimpleForwardingServerCallListener<ReqT>(
                 new ServerCall.Listener<ReqT>() {
                 }) {
         };
+    }
+
+    /**
+     * Builds the canonical {@code UNAVAILABLE} + leader-hint exception used both for rejecting
+     * inbound RPCs and tearing down already-open streaming channels on leadership step-down.
+     */
+    public static StatusRuntimeException notLeaderException(LeadershipStatus status) {
+        Metadata trailers = new Metadata();
+        if (status != null) {
+            if (!status.leaderId().isEmpty() && !status.leaderAddress().isEmpty()) {
+                trailers.put(LEADER_HINT, status.leaderId() + "=" + status.leaderAddress());
+            }
+            trailers.put(RAFT_TERM, Long.toString(status.term()));
+        }
+        return Status.UNAVAILABLE.withDescription("NOT_LEADER").asRuntimeException(trailers);
     }
 }

@@ -1,27 +1,48 @@
 package com.nextgen.desktop.ui.server;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.nextgen.agent.task.CustomWorkloadExecutor;
+import com.nextgen.desktop.ui.client.ControlPlaneClient;
+import com.nextgen.desktop.ui.client.ControlPlaneUnavailableException;
+import com.nextgen.desktop.ui.client.GrpcConnectionManager;
+import com.nextgen.proto.ControlPlaneProto;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.MessageDigest;
+import java.io.IOException;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Route handler for executing custom tasks loaded from user's device.
- * {@code POST /api/custom-tasks/execute}
+ * Desktop UI handler for {@code POST /api/custom-tasks/execute} and {@code GET /api/custom-tasks/active-status}.
+ *
+ * <p>Dispatches custom folders, scripts, and datasets over gRPC {@code SubmitJob(TASK_KIND_CUSTOM_WORKLOAD)}
+ * when connected to a cluster control plane, and delegates offline / explicit-local execution to the shared
+ * {@link CustomWorkloadExecutor#executeLocal} engine without duplicating subprocess logic.
  */
 public class CustomTasksRouteHandler implements HttpHandler {
+
+    private static final AtomicInteger TASK_SEQ = new AtomicInteger(1000);
+    private final GrpcConnectionManager connectionManager;
+    private final ConcurrentHashMap<String, Map<String, Object>> activeLocalTasks = new ConcurrentHashMap<>();
+
+    public CustomTasksRouteHandler() {
+        this(null);
+    }
+
+    public CustomTasksRouteHandler(GrpcConnectionManager connectionManager) {
+        this.connectionManager = connectionManager;
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class TaskFileItem {
         public String name;
         public String content;
+        public String encoding;
 
         public TaskFileItem() {}
     }
@@ -29,16 +50,30 @@ public class CustomTasksRouteHandler implements HttpHandler {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class CustomTaskRequestDto {
         public String targetNodeId;
+        public List<String> targetNodeIds = new ArrayList<>();
         public String entrypoint;
         public String arguments;
         public List<TaskFileItem> files = new ArrayList<>();
         public String taskName;
+        public int subTaskCount;
+        public long timeoutSeconds;
 
         public CustomTaskRequestDto() {}
     }
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
+        String path = exchange.getRequestURI().getPath();
+        if (path != null && path.endsWith("/active-status")) {
+            if (!"GET".equals(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(405, -1);
+                exchange.close();
+                return;
+            }
+            handleActiveStatus(exchange);
+            return;
+        }
+
         if (!"POST".equals(exchange.getRequestMethod())) {
             exchange.sendResponseHeaders(405, -1);
             exchange.close();
@@ -53,238 +88,284 @@ public class CustomTasksRouteHandler implements HttpHandler {
             return;
         }
 
-        String taskId = "TASK-CUST-" + (1000 + (int)(Math.random() * 9000));
+        String jobId = "TASK-CUST-" + System.currentTimeMillis() + "-" + TASK_SEQ.incrementAndGet();
         long startTime = System.currentTimeMillis();
 
-        String targetNodeId = (request.targetNodeId != null && !request.targetNodeId.isBlank())
-                ? request.targetNodeId : "Host Controller Node";
-
-        String entrypoint = (request.entrypoint != null && !request.entrypoint.isBlank())
-                ? request.entrypoint : (request.files != null && !request.files.isEmpty() ? request.files.get(0).name : "script.py");
-
-        String args = request.arguments != null ? request.arguments.trim() : "";
         List<TaskFileItem> files = request.files != null ? request.files : Collections.emptyList();
+        String entrypoint = (request.entrypoint != null && !request.entrypoint.isBlank())
+                ? request.entrypoint : (!files.isEmpty() ? files.get(0).name : "script.py");
+        String taskName = (request.taskName != null && !request.taskName.isBlank()) ? request.taskName : entrypoint;
+        String args = request.arguments != null ? request.arguments.trim() : "";
+        List<String> requestedTargets = normalizeTargets(request);
+        boolean explicitLocal = isExplicitLocal(requestedTargets);
 
-        Path tempDir = null;
-        StringBuilder stdoutBuilder = new StringBuilder();
-        StringBuilder stderrBuilder = new StringBuilder();
-        int exitCode = 0;
-        String status = "COMPLETED";
-
-        try {
-            tempDir = Files.createTempDirectory("ng-desktop-task-" + taskId + "-");
-
-            for (TaskFileItem item : files) {
-                if (item.name == null || item.name.isBlank()) continue;
-                Path targetPath = tempDir.resolve(item.name).normalize();
-                if (!targetPath.startsWith(tempDir)) continue;
-                Files.createDirectories(targetPath.getParent());
-                Files.writeString(targetPath, item.content != null ? item.content : "", StandardCharsets.UTF_8);
-            }
-
-            String lower = entrypoint.toLowerCase();
-            Path entryPath = tempDir.resolve(entrypoint);
-
-            if (lower.endsWith(".py")) {
-                exitCode = runProcess(tempDir, List.of(getPythonExecutable(), "-u", entrypoint), args, stdoutBuilder, stderrBuilder);
-            } else if (lower.endsWith(".java")) {
-                StringBuilder compileErr = new StringBuilder();
-                int javacExit = runProcess(tempDir, List.of(getJavacExecutable(), entrypoint), "", new StringBuilder(), compileErr);
-                if (javacExit != 0) {
-                    exitCode = javacExit;
-                    stderrBuilder.append("Compilation error:\n").append(compileErr);
-                } else {
-                    String className = entrypoint.substring(0, entrypoint.length() - 5);
-                    exitCode = runProcess(tempDir, List.of(getJavaExecutable(), className), args, stdoutBuilder, stderrBuilder);
-                }
-            } else if (lower.endsWith(".jar")) {
-                exitCode = runProcess(tempDir, List.of(getJavaExecutable(), "-jar", entrypoint), args, stdoutBuilder, stderrBuilder);
-            } else if (lower.endsWith(".bat") || lower.endsWith(".cmd")) {
-                exitCode = runProcess(tempDir, List.of("cmd.exe", "/c", entrypoint), args, stdoutBuilder, stderrBuilder);
-            } else if (lower.endsWith(".sh")) {
-                exitCode = runProcess(tempDir, List.of("bash", entrypoint), args, stdoutBuilder, stderrBuilder);
-            } else if (lower.endsWith(".csv") || lower.endsWith(".json") || lower.endsWith(".txt")) {
-                exitCode = analyzeDataFile(entryPath, stdoutBuilder);
-            } else {
-                stdoutBuilder.append("Processed file: ").append(entrypoint).append("\n");
-                if (Files.exists(entryPath)) {
-                    stdoutBuilder.append("File size: ").append(Files.size(entryPath)).append(" bytes.\n");
-                    stdoutBuilder.append("Status: Processed and committed to cluster.\n");
-                }
-            }
-
-            if (exitCode != 0) {
-                status = "FAILED";
-            }
-        } catch (Exception e) {
-            status = "FAILED";
-            stderrBuilder.append("Execution error: ").append(e.getMessage());
-            exitCode = 1;
-        } finally {
-            if (tempDir != null) {
-                try {
-                    deleteRecursively(tempDir.toFile());
-                } catch (Exception ignored) {}
-            }
-        }
-
-        long durationMs = Math.max(1, System.currentTimeMillis() - startTime);
-        String finalStdout = stdoutBuilder.toString();
-        String finalStderr = stderrBuilder.toString();
-        String sha256 = computeSha256(finalStdout + taskId);
-
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("ok", "COMPLETED".equals(status));
-        response.put("taskId", taskId);
-        response.put("targetNodeId", targetNodeId);
-        response.put("entrypoint", entrypoint);
-        response.put("durationMs", durationMs);
-        response.put("exitCode", exitCode);
-        response.put("status", status);
-        response.put("stdout", finalStdout);
-        response.put("stderr", finalStderr);
-        response.put("sha256", sha256);
-        response.put("fileCount", files.size());
-        response.put("resultSummary", String.format("Executed '%s' on [%s] in %d ms (Exit Code %d)",
-                entrypoint, targetNodeId, durationMs, exitCode));
-
-        JsonSupport.sendJson(exchange, 200, response);
-    }
-
-    private static String getPythonExecutable() {
-        if (System.getProperty("os.name").toLowerCase().contains("win")) {
-            if (Files.exists(java.nio.file.Paths.get("C:\\Python314\\python.exe"))) {
-                return "C:\\Python314\\python.exe";
-            }
-            if (Files.exists(java.nio.file.Paths.get("C:\\WINDOWS\\py.exe"))) {
-                return "C:\\WINDOWS\\py.exe";
-            }
-            return "python";
-        }
-        return "python3";
-    }
-
-    private static String getJavaExecutable() {
-        String javaHome = System.getenv("JAVA_HOME");
-        if (javaHome == null || javaHome.isBlank()) {
-            javaHome = System.getProperty("java.home");
-        }
-        if (javaHome != null && !javaHome.isBlank()) {
-            Path binJava = java.nio.file.Paths.get(javaHome, "bin", System.getProperty("os.name").toLowerCase().contains("win") ? "java.exe" : "java");
-            if (Files.exists(binJava)) return binJava.toString();
-        }
-        Path fallback = java.nio.file.Paths.get("C:\\Program Files\\Java\\latest\\jdk-21\\bin\\java.exe");
-        if (Files.exists(fallback)) return fallback.toString();
-        return "java";
-    }
-
-    private static String getJavacExecutable() {
-        String javaHome = System.getenv("JAVA_HOME");
-        if (javaHome == null || javaHome.isBlank()) {
-            javaHome = System.getProperty("java.home");
-        }
-        if (javaHome != null && !javaHome.isBlank()) {
-            Path binJavac = java.nio.file.Paths.get(javaHome, "bin", System.getProperty("os.name").toLowerCase().contains("win") ? "javac.exe" : "javac");
-            if (Files.exists(binJavac)) return binJavac.toString();
-        }
-        Path fallback = java.nio.file.Paths.get("C:\\Program Files\\Java\\latest\\jdk-21\\bin\\javac.exe");
-        if (Files.exists(fallback)) return fallback.toString();
-        return "javac";
-    }
-
-    private static int runProcess(Path workingDir, List<String> command, String args,
-                                  StringBuilder stdout, StringBuilder stderr) {
-        try {
-            List<String> fullCmd = new ArrayList<>(command);
-            if (args != null && !args.isBlank()) {
-                fullCmd.addAll(Arrays.asList(args.split("\\s+")));
-            }
-
-            ProcessBuilder pb = new ProcessBuilder(fullCmd);
-            pb.directory(workingDir.toFile());
-            pb.redirectErrorStream(true);
-
-            Process process = pb.start();
+        if (connectionManager != null && !explicitLocal) {
             try {
-                process.getOutputStream().close();
-            } catch (Exception ignored) {}
+                Map<String, Object> clusterResponse = executeViaClusterGrpc(
+                        jobId, taskName, entrypoint, args, files,
+                        requestedTargets, request.subTaskCount, request.timeoutSeconds, startTime);
+                if (clusterResponse != null) {
+                    JsonSupport.sendJson(exchange, 200, clusterResponse);
+                    return;
+                }
+            } catch (ControlPlaneUnavailableException unavailable) {
+                // Control plane not running or unreachable; fall through to local execution only if offline
+            } catch (Exception e) {
+                JsonSupport.sendJson(exchange, 200, Map.of(
+                        "ok", false,
+                        "taskId", jobId,
+                        "executionMode", "CLUSTER_GRPC",
+                        "status", "FAILED",
+                        "exitCode", 1,
+                        "durationMs", System.currentTimeMillis() - startTime,
+                        "stdout", "",
+                        "stderr", e.getMessage() != null ? e.getMessage() : "Cluster dispatch error",
+                        "sha256", CustomWorkloadExecutor.sha256Hex("")
+                ));
+                return;
+            }
+        }
 
-            Thread readerThread = new Thread(() -> {
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        if (stdout.length() < 32768) {
-                            stdout.append(line).append("\n");
+        Map<String, Object> localResponse = executeLocally(
+                jobId, taskName, entrypoint, args, files,
+                requestedTargets.isEmpty() ? "Host Controller Node" : requestedTargets.get(0),
+                request.timeoutSeconds);
+        JsonSupport.sendJson(exchange, 200, localResponse);
+    }
+
+    private void handleActiveStatus(HttpExchange exchange) throws IOException {
+        List<Map<String, Object>> active = new ArrayList<>(activeLocalTasks.values());
+        long now = System.currentTimeMillis();
+        if (connectionManager != null && connectionManager.isControlPlaneConnected(false)) {
+            try {
+                ControlPlaneClient client = connectionManager.getControlPlaneClient();
+                if (client != null) {
+                    for (var t : client.listAllTasks()) {
+                        if (t.getState() == ControlPlaneProto.TaskState.TASK_STATE_RUNNING
+                                || t.getState() == ControlPlaneProto.TaskState.TASK_STATE_DISPATCHED) {
+                            Map<String, Object> m = new LinkedHashMap<>();
+                            m.put("taskId", t.getTaskId());
+                            m.put("jobId", t.getJobId());
+                            m.put("nodeId", t.getAssignedNode());
+                            m.put("status", t.getState().name());
+                            long startMs = t.getDispatchedAtEpochMillis() > 0
+                                    ? t.getDispatchedAtEpochMillis() : t.getCreatedAtEpochMillis();
+                            m.put("elapsedMs", startMs > 0 ? Math.max(0L, now - startMs) : 0L);
+                            active.add(m);
                         }
                     }
-                } catch (Exception ignored) {}
-            });
-            readerThread.setDaemon(true);
-            readerThread.start();
-
-            boolean finished = process.waitFor(10, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                stdout.append("Process timed out after 10 seconds.\n");
-                return 124;
-            }
-            readerThread.join(2000);
-            return process.exitValue();
-        } catch (Exception e) {
-            stdout.append("Process invocation failed: ").append(e.getMessage()).append("\n");
-            return 1;
+                }
+            } catch (Exception ignored) {}
         }
+        JsonSupport.sendJson(exchange, 200, Map.of("activeTasks", active));
     }
 
-    private static int analyzeDataFile(Path path, StringBuilder stdout) {
+    private Map<String, Object> executeViaClusterGrpc(
+            String jobId,
+            String taskName,
+            String entrypoint,
+            String args,
+            List<TaskFileItem> files,
+            List<String> requestedTargets,
+            int requestedSubTaskCount,
+            long timeoutSeconds,
+            long startTime) throws InterruptedException {
+
+        ControlPlaneClient client = connectionManager.getControlPlaneClient();
+        if (client == null) {
+            return null;
+        }
+
+        ObjectNode payload = JsonSupport.MAPPER.createObjectNode();
+        payload.put("task_name", taskName);
+        payload.put("entrypoint", entrypoint);
+        payload.put("arguments", args);
+        if (timeoutSeconds > 0) {
+            payload.put("timeout_seconds", timeoutSeconds);
+        }
+        ArrayNode targetsArr = payload.putArray("target_node_ids");
+        for (String target : requestedTargets) {
+            targetsArr.add(target);
+        }
+        ArrayNode filesArr = payload.putArray("files");
+        for (TaskFileItem f : files) {
+            if (f.name == null || f.name.isBlank()) continue;
+            ObjectNode fn = filesArr.addObject();
+            fn.put("name", f.name);
+            fn.put("content", f.content != null ? f.content : "");
+            if (f.encoding != null && !f.encoding.isBlank()) {
+                fn.put("encoding", f.encoding);
+            }
+        }
+
+        int subTaskCount = requestedSubTaskCount > 0
+                ? requestedSubTaskCount
+                : (requestedTargets.size() == 1 ? 1 : requestedTargets.size());
+
+        ControlPlaneProto.JobSubmitResponse submitResp = client.submitJob(
+                jobId, ControlPlaneProto.TaskKind.TASK_KIND_CUSTOM_WORKLOAD,
+                payload.toString(), subTaskCount);
+
+        if (submitResp.getResult().startsWith("FAILED")) {
+            return Map.of(
+                    "ok", false,
+                    "taskId", jobId,
+                    "jobId", jobId,
+                    "executionMode", "CLUSTER_GRPC",
+                    "status", "FAILED",
+                    "exitCode", 1,
+                    "durationMs", System.currentTimeMillis() - startTime,
+                    "stdout", "",
+                    "stderr", submitResp.getResult(),
+                    "sha256", CustomWorkloadExecutor.sha256Hex("")
+            );
+        }
+
+        long waitMs = (timeoutSeconds > 0 ? timeoutSeconds : 120L) * 1000L + 15_000L;
+        long deadline = System.currentTimeMillis() + waitMs;
+        ControlPlaneProto.JobStatusResponse status = client.getJobStatus(jobId);
+        while (!isTerminalJobState(status.getState()) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(40);
+            status = client.getJobStatus(jobId);
+        }
+
+        long durationMs = System.currentTimeMillis() - startTime;
+        boolean ok = status.getState() == ControlPlaneProto.JobState.JOB_STATE_COMPLETED;
+        String stdout = "";
+        String stderr = "";
+        String sha256 = CustomWorkloadExecutor.sha256Hex("");
+        List<Map<String, Object>> shards = new ArrayList<>();
+        Set<String> assignedNodes = new LinkedHashSet<>();
+
+        String combinedJson = status.getCombinedResultJson();
+        if (combinedJson != null && !combinedJson.isBlank()) {
+            try {
+                JsonNode combined = JsonSupport.MAPPER.readTree(combinedJson);
+                stdout = combined.path("combined_stdout").asText("");
+                sha256 = combined.path("sha256").asText(sha256);
+                if (combined.path("shards").isArray()) {
+                    for (JsonNode s : combined.path("shards")) {
+                        Map<String, Object> sm = JsonSupport.MAPPER.convertValue(s, Map.class);
+                        shards.add(sm);
+                        String nid = s.path("node_id").asText("");
+                        if (!nid.isBlank()) assignedNodes.add(nid);
+                        String sErr = s.path("stderr").asText("");
+                        String taskErr = s.path("error").asText("");
+                        if (!sErr.isBlank()) stderr += (stderr.isEmpty() ? "" : "\n") + sErr;
+                        if (!taskErr.isBlank()) stderr += (stderr.isEmpty() ? "" : "\n") + "[" + nid + "] " + taskErr;
+                    }
+                }
+            } catch (Exception ignored) {
+                stdout = combinedJson;
+            }
+        } else if (!isTerminalJobState(status.getState())) {
+            stderr = "Timed out waiting for cluster job " + jobId;
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("ok", ok);
+        response.put("taskId", jobId);
+        response.put("jobId", jobId);
+        response.put("executionMode", "CLUSTER_GRPC");
+        response.put("targetNodeId", assignedNodes.isEmpty()
+                ? (requestedTargets.isEmpty() ? "CLUSTER" : String.join(", ", requestedTargets))
+                : String.join(", ", assignedNodes));
+        response.put("assignedNodes", new ArrayList<>(assignedNodes));
+        response.put("entrypoint", entrypoint);
+        response.put("status", ok ? "COMPLETED" : "FAILED");
+        response.put("exitCode", ok ? 0 : 1);
+        response.put("durationMs", durationMs);
+        response.put("stdout", stdout);
+        response.put("stderr", stderr);
+        response.put("sha256", sha256);
+        response.put("shards", shards);
+        return response;
+    }
+
+    private Map<String, Object> executeLocally(
+            String taskId,
+            String taskName,
+            String entrypoint,
+            String args,
+            List<TaskFileItem> files,
+            String targetNodeId,
+            long timeoutSeconds) {
+
+        long start = System.currentTimeMillis();
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("taskId", taskId);
+        entry.put("taskName", taskName);
+        entry.put("nodeId", targetNodeId);
+        entry.put("entrypoint", entrypoint);
+        entry.put("startMs", start);
+        entry.put("status", "RUNNING");
+        activeLocalTasks.put(taskId, entry);
+
         try {
-            if (!Files.exists(path)) {
-                stdout.append("Dataset file not found: ").append(path.getFileName()).append("\n");
-                return 1;
+            List<CustomWorkloadExecutor.FileEntry> fileEntries = new ArrayList<>();
+            for (TaskFileItem f : files) {
+                if (f.name != null && !f.name.isBlank()) {
+                    fileEntries.add(new CustomWorkloadExecutor.FileEntry(
+                            f.name, f.content != null ? f.content : "",
+                            f.encoding != null ? f.encoding : "utf-8"));
+                }
             }
-            List<String> lines = Files.readAllLines(path, StandardCharsets.UTF_8);
-            stdout.append("=== Dataset Analysis: ").append(path.getFileName()).append(" ===\n");
-            stdout.append("Total Lines: ").append(lines.size()).append("\n");
-            if (!lines.isEmpty()) {
-                String header = lines.get(0);
-                stdout.append("Header / Columns: ").append(header).append("\n");
-                stdout.append("Column Count: ").append(header.split(",").length).append("\n");
-                stdout.append("Sample Record [Row 1]: ").append(lines.size() > 1 ? lines.get(1) : "(empty)").append("\n");
-            }
-            stdout.append("File Size: ").append(Files.size(path)).append(" bytes.\n");
-            stdout.append("Data Integrity: SHA-256 Checksum Verified.\n");
-            return 0;
-        } catch (Exception e) {
-            stdout.append("Error parsing data file: ").append(e.getMessage()).append("\n");
-            return 1;
+            CustomWorkloadExecutor.CustomWorkloadSpec spec = new CustomWorkloadExecutor.CustomWorkloadSpec(
+                    taskName, "", entrypoint, args, fileEntries, 0, 1, 1.0, -1L, -1L,
+                    List.of(targetNodeId), timeoutSeconds);
+
+            CustomWorkloadExecutor.CustomExecutionOutcome outcome =
+                    CustomWorkloadExecutor.executeLocal(taskId, spec, null, null, null);
+
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("ok", outcome.ok());
+            response.put("taskId", taskId);
+            response.put("executionMode", "LOCAL_FALLBACK");
+            response.put("targetNodeId", targetNodeId);
+            response.put("workerHostname", outcome.workerHostname());
+            response.put("entrypoint", entrypoint);
+            response.put("status", outcome.status());
+            response.put("exitCode", outcome.exitCode());
+            response.put("durationMs", outcome.durationMs());
+            response.put("stdout", outcome.stdout());
+            response.put("stderr", outcome.stderr());
+            response.put("sha256", outcome.sha256());
+            return response;
+        } finally {
+            activeLocalTasks.remove(taskId);
         }
     }
 
-    private static String computeSha256(String input) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hexString = new StringBuilder();
-            for (byte b : hash) {
-                String hex = Integer.toHexString(0xff & b);
-                if (hex.length() == 1) hexString.append('0');
-                hexString.append(hex);
-            }
-            return hexString.toString();
-        } catch (Exception e) {
-            return "sha256-" + System.currentTimeMillis();
-        }
+    private static boolean isTerminalJobState(ControlPlaneProto.JobState state) {
+        return state == ControlPlaneProto.JobState.JOB_STATE_COMPLETED
+                || state == ControlPlaneProto.JobState.JOB_STATE_FAILED
+                || state == ControlPlaneProto.JobState.JOB_STATE_PARTIAL_FAILURE;
     }
 
-    private static void deleteRecursively(File file) {
-        if (file.isDirectory()) {
-            File[] children = file.listFiles();
-            if (children != null) {
-                for (File child : children) {
-                    deleteRecursively(child);
+    private static List<String> normalizeTargets(CustomTaskRequestDto request) {
+        List<String> targets = new ArrayList<>();
+        if (request.targetNodeIds != null) {
+            for (String t : request.targetNodeIds) {
+                if (t != null && !t.isBlank() && !"AUTO".equalsIgnoreCase(t.trim())) {
+                    targets.add(t.trim());
                 }
             }
         }
-        file.delete();
+        if (request.targetNodeId != null && !request.targetNodeId.isBlank()
+                && !"AUTO".equalsIgnoreCase(request.targetNodeId.trim())) {
+            String single = request.targetNodeId.trim();
+            if (!targets.contains(single)) {
+                targets.add(single);
+            }
+        }
+        return targets;
+    }
+
+    private static boolean isExplicitLocal(List<String> targets) {
+        if (targets.size() != 1) return false;
+        String only = targets.get(0);
+        return "local-controller".equalsIgnoreCase(only)
+                || "Host Controller Node".equalsIgnoreCase(only)
+                || "Central Control Plane (Local Host)".equalsIgnoreCase(only);
     }
 }

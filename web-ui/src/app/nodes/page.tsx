@@ -2,9 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { Shell } from "@/components/Shell";
-import { getApiBase } from "@/lib/utils";
-
-const API = getApiBase();
+import { API_CHANGE_EVENT, getApiBase } from "@/lib/utils";
 
 interface Node {
   nodeId: string; hostname: string; ip: string; port: number;
@@ -37,7 +35,7 @@ export default function NodesPage() {
 
   const fetch_ = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/api/v1/nodes`);
+      const res = await fetch(`${getApiBase()}/api/v1/nodes`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setNodes(data.nodes ?? []);
@@ -47,7 +45,16 @@ export default function NodesPage() {
     } finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { fetch_(); const id = setInterval(fetch_, 2000); return () => clearInterval(id); }, [fetch_]);
+  useEffect(() => {
+    const initId = setTimeout(fetch_, 0);
+    const id = setInterval(fetch_, 2000);
+    window.addEventListener(API_CHANGE_EVENT, fetch_);
+    return () => {
+      clearTimeout(initId);
+      clearInterval(id);
+      window.removeEventListener(API_CHANGE_EVENT, fetch_);
+    };
+  }, [fetch_]);
 
   const alive = nodes.filter(n => n.status === "ALIVE").length;
   const dead  = nodes.filter(n => n.status !== "ALIVE").length;
@@ -92,8 +99,8 @@ export default function NodesPage() {
         ) : (
           <div>
             {nodes.map(node => {
-              const cpu = node.cpuUsage != null ? node.cpuUsage * 100 : null;
-              const mem = node.memoryUsage != null ? node.memoryUsage * 100 : null;
+              const cpu = node.cpuUsage != null ? node.cpuUsage : null;
+              const mem = node.memoryUsage != null ? node.memoryUsage : null;
               const isDead = node.status !== "ALIVE";
               const isOpen = expanded === node.nodeId;
 

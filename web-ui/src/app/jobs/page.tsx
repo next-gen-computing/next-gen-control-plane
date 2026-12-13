@@ -2,9 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { Shell } from "@/components/Shell";
-import { getApiBase } from "@/lib/utils";
-
-const API = getApiBase();
+import { API_CHANGE_EVENT, getApiBase } from "@/lib/utils";
 
 interface Job {
   jobId: string; kind: string; state: string;
@@ -41,14 +39,21 @@ export default function JobsPage() {
   const fetch_ = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API}/api/v1/jobs?page=${page}&size=40${filter ? `&state=${filter}` : ""}`);
+      const res = await fetch(`${getApiBase()}/api/v1/jobs?page=${page}&size=40${filter ? `&state=${filter}` : ""}`);
       if (!res.ok) return;
       const d = await res.json();
       setJobs(d.jobs ?? []); setTotal(d.total ?? 0); setPages(d.totalPages ?? 1);
     } finally { setLoading(false); }
   }, [page, filter]);
 
-  useEffect(() => { fetch_(); }, [fetch_]);
+  useEffect(() => {
+    const initId = setTimeout(fetch_, 0);
+    window.addEventListener(API_CHANGE_EVENT, fetch_);
+    return () => {
+      clearTimeout(initId);
+      window.removeEventListener(API_CHANGE_EVENT, fetch_);
+    };
+  }, [fetch_]);
 
   return (
     <Shell>
