@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="100%" height="100%">
+  <defs>
+    <linearGradient id="archBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050814"/>
+      <stop offset="55%" stop-color="#0a1326"/>
+      <stop offset="100%" stop-color="#081a2a"/>
+    </linearGradient>
+    <radialGradient id="archGlowL" cx="28%" cy="54%" r="42%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#050814" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="archGlowR" cx="76%" cy="50%" r="40%">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#050814" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="slabTopBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f294a"/>
+      <stop offset="100%" stop-color="#0c1e38"/>
+    </linearGradient>
+    <linearGradient id="slabEdgeBlue" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+    <linearGradient id="slabEdgeCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#0891b2"/>
+    </linearGradient>
+    <linearGradient id="slabEdgePurple" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#6d28d9"/>
+    </linearGradient>
+    <linearGradient id="slabEdgeEmerald" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="slabEdgeAmber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <filter id="drop3d" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+    <pattern id="gridDots" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#1e293b" fill-opacity="0.7"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="540" rx="16" fill="url(#archBg)"/>
+  <rect width="1200" height="540" rx="16" fill="url(#gridDots)"/>
+  <rect width="1200" height="540" rx="16" fill="url(#archGlowL)"/>
+  <rect width="1200" height="540" rx="16" fill="url(#archGlowR)"/>
+  <rect x="1" y="1" width="1198" height="538" rx="15" fill="none" stroke="#1e3a5f" stroke-width="1.4"/>
+
+  <!-- Header -->
+  <text x="44" y="42" fill="#22d3ee" font-family="Consolas, monospace" font-size="12" font-weight="700" letter-spacing="1.4">SYSTEM TOPOLOGY &amp; RUNTIME BOUNDARIES</text>
+  <text x="44" y="72" fill="#ffffff" font-family="Segoe UI, sans-serif" font-size="26" font-weight="800">5-Layer 3D Distributed Control Plane Architecture</text>
+
+  <!-- LEFT: 5 Stacked 3D Extruded Slabs -->
+  <g transform="translate(44, 102)" filter="url(#drop3d)">
+    <!-- Layer 1: Operator Surfaces -->
+    <g transform="translate(0, 0)">
+      <polygon points="10,6 565,6 575,0 20,0" fill="#38bdf8" fill-opacity="0.35"/>
+      <polygon points="565,6 575,0 575,58 565,66" fill="#0369a1"/>
+      <rect x="10" y="6" width="555" height="60" rx="6" fill="url(#slabTopBlue)" stroke="#38bdf8" stroke-opacity="0.6"/>
+      <rect x="10" y="60" width="555" height="6" rx="2" fill="url(#slabEdgeCyan)"/>
+      <text x="26" y="29" fill="#38bdf8" font-family="Consolas, monospace" font-size="12" font-weight="700">L1 · OPERATOR CONTROL SURFACES</text>
+      <text x="26" y="49" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="12.5">Next.js 16 Dashboard (:3000) · JavaFX 21 WebView (SSE) · nx CLI</text>
+    </g>
+
+    <!-- Layer 2: Control Plane Transport & Relay -->
+    <g transform="translate(0, 82)">
+      <polygon points="10,6 565,6 575,0 20,0" fill="#22d3ee" fill-opacity="0.3"/>
+      <polygon points="565,6 575,0 575,58 565,66" fill="#0e7490"/>
+      <rect x="10" y="6" width="555" height="60" rx="6" fill="url(#slabTopBlue)" stroke="#22d3ee" stroke-opacity="0.6"/>
+      <rect x="10" y="60" width="555" height="6" rx="2" fill="url(#slabEdgeBlue)"/>
+      <text x="26" y="29" fill="#22d3ee" font-family="Consolas, monospace" font-size="12" font-weight="700">L2 · MULTI-PROTOCOL TRANSPORT &amp; RELAY</text>
+      <text x="26" y="49" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="12.5">gRPC :50051 · Spring REST :8080 · Node API :8085 · PortRelayManager</text>
+    </g>
+
+    <!-- Layer 3: Scheduling, Risk & Fencing Engine -->
+    <g transform="translate(0, 164)">
+      <polygon points="10,6 565,6 575,0 20,0" fill="#a78bfa" fill-opacity="0.32"/>
+      <polygon points="565,6 575,0 575,58 565,66" fill="#5b21b6"/>
+      <rect x="10" y="6" width="555" height="60" rx="6" fill="url(#slabTopBlue)" stroke="#a78bfa" stroke-opacity="0.6"/>
+      <rect x="10" y="60" width="555" height="6" rx="2" fill="url(#slabEdgePurple)"/>
+      <text x="26" y="29" fill="#c4b5fd" font-family="Consolas, monospace" font-size="12" font-weight="700">L3 · SCHEDULING, RISK MONITOR &amp; FENCING</text>
+      <text x="26" y="49" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="12.5">RiskMonitor (4s) · Heartbeat (6s/3s) · Hamilton-Hare Split · Task Fencing</text>
+    </g>
+
+    <!-- Layer 4: Raft Consensus, ML & Persistence -->
+    <g transform="translate(0, 246)">
+      <polygon points="10,6 565,6 575,0 20,0" fill="#fbbf24" fill-opacity="0.3"/>
+      <polygon points="565,6 575,0 575,58 565,66" fill="#b45309"/>
+      <rect x="10" y="6" width="555" height="60" rx="6" fill="url(#slabTopBlue)" stroke="#fbbf24" stroke-opacity="0.55"/>
+      <rect x="10" y="60" width="555" height="6" rx="2" fill="url(#slabEdgeAmber)"/>
+      <text x="26" y="29" fill="#fbbf24" font-family="Consolas, monospace" font-size="12" font-weight="700">L4 · RAFT CONSENSUS, ML &amp; PERSISTENCE</text>
+      <text x="26" y="49" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="12.5">3-Replica Raft (CRC32 WAL) · XGBoost+LSTM (:50052) · PG 16 / Flyway</text>
+    </g>
+
+    <!-- Layer 5: Zero-Ingress Edge Worker Pool -->
+    <g transform="translate(0, 328)">
+      <polygon points="10,6 565,6 575,0 20,0" fill="#34d399" fill-opacity="0.32"/>
+      <polygon points="565,6 575,0 575,58 565,66" fill="#047857"/>
+      <rect x="10" y="6" width="555" height="60" rx="6" fill="url(#slabTopBlue)" stroke="#34d399" stroke-opacity="0.6"/>
+      <rect x="10" y="60" width="555" height="6" rx="2" fill="url(#slabEdgeEmerald)"/>
+      <text x="26" y="29" fill="#34d399" font-family="Consolas, monospace" font-size="12" font-weight="700">L5 · OUTBOUND-ONLY EDGE WORKER POOL (CGNAT)</text>
+      <text x="26" y="49" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="12.5">NodeAgent HTTP/2 Dial-Out · EC P-256 mTLS · Zero Inbound Worker Ports</text>
+    </g>
+  </g>
+
+  <!-- RIGHT TOP: Raft High-Availability Cluster Panel -->
+  <g transform="translate(656, 102)" filter="url(#drop3d)">
+    <rect x="0" y="0" width="500" height="190" rx="12" fill="#0b1324" stroke="#8b5cf6" stroke-opacity="0.5"/>
+    <text x="20" y="28" fill="#c4b5fd" font-family="Consolas, monospace" font-size="12" font-weight="700">EMBEDDED 3-REPLICA RAFT QUORUM (RAFT_ENABLED=true)</text>
+
+    <!-- Replica 1 (Leader Cube) -->
+    <g transform="translate(95, 92)">
+      <polygon points="0,-20 42,0 0,20 -42,0" fill="#7c3aed" stroke="#ddd6fe" stroke-width="0.9"/>
+      <polygon points="-42,0 0,20 0,44 -42,24" fill="#4c1d95"/>
+      <polygon points="42,0 0,20 0,44 42,24" fill="#6d28d9"/>
+      <text x="0" y="4" text-anchor="middle" fill="#ffffff" font-family="Consolas, monospace" font-size="10" font-weight="800">LEADER</text>
+      <text x="0" y="58" text-anchor="middle" fill="#ddd6fe" font-family="Consolas, monospace" font-size="9.5">CP-1 · Runs Sweeps</text>
+    </g>
+    <!-- Replica 2 (Follower) -->
+    <g transform="translate(260, 72)">
+      <polygon points="0,-16 34,0 0,16 -34,0" fill="#0ea5e9" stroke="#bae6fd" stroke-width="0.8"/>
+      <polygon points="-34,0 0,16 0,36 -34,20" fill="#0369a1"/>
+      <polygon points="34,0 0,16 0,36 34,20" fill="#0284c7"/>
+      <text x="0" y="4" text-anchor="middle" fill="#082f49" font-family="Consolas, monospace" font-size="9.5" font-weight="800">FOLLOWER</text>
+      <text x="0" y="50" text-anchor="middle" fill="#93c5fd" font-family="Consolas, monospace" font-size="9">CP-2 · UNAVAILABLE hint</text>
+    </g>
+    <!-- Replica 3 (Follower) -->
+    <g transform="translate(415, 102)">
+      <polygon points="0,-16 34,0 0,16 -34,0" fill="#0ea5e9" stroke="#bae6fd" stroke-width="0.8"/>
+      <polygon points="-34,0 0,16 0,36 -34,20" fill="#0369a1"/>
+      <polygon points="34,0 0,16 0,36 34,20" fill="#0284c7"/>
+      <text x="0" y="4" text-anchor="middle" fill="#082f49" font-family="Consolas, monospace" font-size="9.5" font-weight="800">FOLLOWER</text>
+      <text x="0" y="50" text-anchor="middle" fill="#93c5fd" font-family="Consolas, monospace" font-size="9">CP-3 · WAL Replay</text>
+    </g>
+
+    <path d="M 138,85 L 222,74" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="4,3"/>
+    <path d="M 138,104 L 378,106" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="4,3"/>
+    <rect x="20" y="156" width="460" height="22" rx="6" fill="#0f172a" stroke="#4c1d95"/>
+    <text x="250" y="171" text-anchor="middle" fill="#cbd5e1" font-family="Consolas, monospace" font-size="10">state.meta (fsync vote) · log.wal (CRC32) · Figure-8 Commit Safety</text>
+  </g>
+
+  <!-- RIGHT BOTTOM: Relay & Sidecar Circuit Breaker -->
+  <g transform="translate(656, 310)" filter="url(#drop3d)">
+    <rect x="0" y="0" width="500" height="184" rx="12" fill="#0b1324" stroke="#10b981" stroke-opacity="0.5"/>
+    <text x="20" y="28" fill="#34d399" font-family="Consolas, monospace" font-size="12" font-weight="700">L4 PORT RELAY &amp; PREDICTOR CIRCUIT BREAKER</text>
+
+    <!-- Box A: Node A Service -->
+    <g transform="translate(22, 52)">
+      <rect x="0" y="0" width="128" height="72" rx="8" fill="#091d2e" stroke="#22d3ee" stroke-opacity="0.6"/>
+      <text x="64" y="24" text-anchor="middle" fill="#22d3ee" font-family="Consolas, monospace" font-size="11" font-weight="700">Provider Node</text>
+      <text x="64" y="42" text-anchor="middle" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="11">TunnelPort Stream</text>
+      <text x="64" y="58" text-anchor="middle" fill="#94a3b8" font-family="Consolas, monospace" font-size="10">Outbound -&gt; CP</text>
+    </g>
+
+    <!-- Box B: Control Plane PortRelayManager -->
+    <g transform="translate(186, 52)">
+      <rect x="0" y="0" width="128" height="72" rx="8" fill="#064e3b" stroke="#34d399" stroke-opacity="0.7"/>
+      <text x="64" y="24" text-anchor="middle" fill="#6ee7b7" font-family="Consolas, monospace" font-size="11" font-weight="700">PortRelayManager</text>
+      <text x="64" y="42" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, sans-serif" font-size="11">L4 Accept-Time RR</text>
+      <text x="64" y="58" text-anchor="middle" fill="#a7f3d0" font-family="Consolas, monospace" font-size="10">&lt;PEER&gt;_HOST/PORT</text>
+    </g>
+
+    <!-- Box C: Python Predictor -->
+    <g transform="translate(350, 52)">
+      <rect x="0" y="0" width="128" height="72" rx="8" fill="#1e1b4b" stroke="#a78bfa" stroke-opacity="0.6"/>
+      <text x="64" y="24" text-anchor="middle" fill="#c4b5fd" font-family="Consolas, monospace" font-size="11" font-weight="700">Predictor :50052</text>
+      <text x="64" y="42" text-anchor="middle" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="11">500ms Deadline</text>
+      <text x="64" y="58" text-anchor="middle" fill="#cbd5e1" font-family="Consolas, monospace" font-size="10">L1 Fallback Guard</text>
+    </g>
+
+    <path d="M 150,88 L 186,88" stroke="#34d399" stroke-width="2" stroke-dasharray="4,3"/>
+    <path d="M 314,88 L 350,88" stroke="#a78bfa" stroke-width="2" stroke-dasharray="4,3"/>
+    <rect x="22" y="142" width="456" height="24" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="250" y="158" text-anchor="middle" fill="#94a3b8" font-family="Consolas, monospace" font-size="10">Data Integrity Rule: Missing Telemetry -&gt; cpu_available=false (Never 0.0%)</text>
+  </g>
+</svg>

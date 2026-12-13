@@ -2,9 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { Shell } from "@/components/Shell";
-import { getApiBase } from "@/lib/utils";
-
-const API = getApiBase();
+import { API_CHANGE_EVENT, getApiBase } from "@/lib/utils";
 
 interface AuditEvent {
   id: number; occurred_at: string;
@@ -21,15 +19,25 @@ export default function AuditPage() {
 
   const fetch_ = useCallback(async () => {
     setLoading(true);
+    const api = getApiBase();
     try {
-      const res = await fetch(`${API}/api/v1/audit?page=${page}&size=50`);
+      const res = await fetch(`${api}/api/v1/audit?page=${page}&size=50`);
       if (!res.ok) return;
       const d = await res.json();
       setEvents(d.events ?? []); setTotal(d.total ?? 0); setPages(d.totalPages ?? 1);
     } finally { setLoading(false); }
   }, [page]);
 
-  useEffect(() => { fetch_(); const id = setInterval(fetch_, 5000); return () => clearInterval(id); }, [fetch_]);
+  useEffect(() => {
+    const initId = setTimeout(fetch_, 0);
+    const id = setInterval(fetch_, 5000);
+    window.addEventListener(API_CHANGE_EVENT, fetch_);
+    return () => {
+      clearTimeout(initId);
+      clearInterval(id);
+      window.removeEventListener(API_CHANGE_EVENT, fetch_);
+    };
+  }, [fetch_]);
 
   return (
     <Shell>

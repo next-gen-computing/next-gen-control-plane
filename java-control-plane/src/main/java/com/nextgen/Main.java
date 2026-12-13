@@ -1,6 +1,7 @@
 package com.nextgen;
 
 import com.nextgen.controlplane.ControlPlaneServer;
+import com.nextgen.controlplane.EnvConfig;
 import com.nextgen.agent.NodeAgent;
 import com.nextgen.security.CertificateAuthority;
 import com.nextgen.security.PkiPaths;
@@ -21,7 +22,7 @@ public class Main {
     private static final Logger LOG = LoggerFactory.getLogger(Main.class);
 
     public static void main(String[] args) {
-        String role = System.getenv().getOrDefault("ROLE", "server");
+        String role = EnvConfig.stringValue("ROLE", "server");
         LOG.info("=== Next-Gen Control Plane | Role: {} ===", role.toUpperCase());
 
         try {

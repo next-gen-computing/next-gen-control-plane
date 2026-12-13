@@ -58,8 +58,9 @@ services:
       SPRING_DATASOURCE_PASSWORD: nextgen_secret
       # TLS
       TLS_ENABLED:                "false"
-      # Data dirs
+      # Data & PKI dirs
       NEXTGEN_DATA_DIR:           /data
+      NEXTGEN_PKI_DIR:            /pki
     volumes:
       - nextgen_data:/data
       - nextgen_pki:/pki
@@ -94,7 +95,7 @@ services:
   prometheus:
     image: prom/prometheus:v2.54.0
     volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"

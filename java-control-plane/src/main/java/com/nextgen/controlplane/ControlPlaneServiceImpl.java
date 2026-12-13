@@ -8,6 +8,7 @@ import com.nextgen.controlplane.job.JobCoordinator;
 import com.nextgen.controlplane.job.JobRecord;
 import com.nextgen.controlplane.job.JobRegistry;
 import com.nextgen.controlplane.raft.LeadershipStatus;
+import com.nextgen.controlplane.raft.RaftLeaderRedirectInterceptor;
 import com.nextgen.controlplane.raft.RaftNode;
 import com.nextgen.controlplane.task.BuildContextStore;
 import com.nextgen.controlplane.task.JobEventBroadcaster;
@@ -325,6 +326,22 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
         return channelRegistry;
     }
 
+    /**
+     * Closes any worker task and Docker-state streams left open on this replica after stepping down
+     * from Raft leadership so connected agents receive {@code UNAVAILABLE} + leader hint immediately
+     * instead of holding zombie streams against a follower.
+     */
+    public int closeLeaderLocalStreams(LeadershipStatus status) {
+        var error = RaftLeaderRedirectInterceptor.notLeaderException(status);
+        int closedTasks = channelRegistry.closeAll(error);
+        int closedDocker = dockerCommandRegistry.closeAll(error);
+        if (closedTasks > 0 || closedDocker > 0) {
+            LOG.info("🔌 Closed {} task channel(s) and {} Docker channel(s) after Raft step-down (leader={})",
+                    closedTasks, closedDocker, status != null ? status.leaderId() : "");
+        }
+        return closedTasks + closedDocker;
+    }
+
     public TaskDispatcher taskDispatcher() {
         return taskDispatcher;
     }
@@ -335,7 +352,7 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
 
     private synchronized PredictorServiceGrpc.PredictorServiceBlockingStub getPredictorStub() {
         if (!predictorInitialized) {
-            String predictorHost = System.getenv().getOrDefault("PREDICTOR_HOST", "predictor");
+            String predictorHost = EnvConfig.stringValue("PREDICTOR_HOST", "predictor");
             int predictorPort = EnvConfig.intValue("PREDICTOR_PORT", 50052);
             try {
                 ManagedChannel channel = ManagedChannelBuilder
@@ -630,6 +647,14 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
                 if (!hasImage && !hasBuild) {
                     throw new IllegalArgumentException(
                             "service spec has neither 'image' nor a 'build.context_id' — nothing to run");
+                }
+            }
+            case CUSTOM_WORKLOAD -> {
+                boolean hasEntry = !payload.path("entrypoint").asText().isBlank();
+                boolean hasFiles = payload.path("files").isArray() && !payload.path("files").isEmpty();
+                if (!hasEntry && !hasFiles) {
+                    throw new IllegalArgumentException(
+                            "CUSTOM_WORKLOAD requires 'entrypoint' or a non-empty 'files' array");
                 }
             }
         }

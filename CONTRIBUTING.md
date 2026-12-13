@@ -1,193 +1,109 @@
 # Contributing to Next-Gen Control Plane
 
-First off, thank you for considering contributing! It's people like you that make this project a great tool.
+Thank you for contributing to **Next-Gen Control Plane**! Every fix, benchmark reproduction, security improvement, and feature strengthens the cluster orchestrator.
+
+---
+
+> [!IMPORTANT]
+> Reporting a security issue? Do **not** open a public issue or PR. Follow the private disclosure instructions in **[SECURITY.md](SECURITY.md#1-supported-versions--vulnerability-disclosure)**.
+
+---
 
 ## Table of Contents
 
-- [Code of Conduct](#code-of-conduct)
-- [Getting Started](#getting-started)
-- [How Can I Contribute?](#how-can-i-contribute)
-- [Development Workflow](#development-workflow)
-- [Style Guidelines](#style-guidelines)
-- [Commit Messages](#commit-messages)
-- [Pull Request Process](#pull-request-process)
-- [Testing Requirements](#testing-requirements)
+1. [Code of Conduct](#code-of-conduct)
+2. [Getting Started](#getting-started)
+3. [Development & Test Verification](#development--test-verification)
+4. [Style & Correctness Guidelines](#style--correctness-guidelines)
+5. [Commit Message Convention](#commit-message-convention)
+6. [Pull Request Checklist](#pull-request-checklist)
+7. [Recognition](#recognition)
+
+---
 
 ## Code of Conduct
 
-This project and everyone participating in it is governed by our commitment to:
-- Being respectful and inclusive
-- Focusing on constructive feedback
-- Prioritizing learning and collaboration
+All project contributors commit to:
+- Respectful, constructive technical code reviews focused on correctness and empirical evidence
+- Honest telemetry and reproducible verification (no mocked claims presented as live behavior)
+- Clear communication around limitations and scope cuts
+
+---
 
 ## Getting Started
 
-1. **Fork the repository** on GitHub
-2. **Clone your fork** locally
+1. Fork the repository on GitHub and clone locally:
    ```bash
    git clone https://github.com/YOUR_USERNAME/next-gen-control-plane.git
    cd next-gen-control-plane
    ```
-3. **Install prerequisites** (see [DEVELOPMENT.md](DEVELOPMENT.md))
-4. **Create a branch** for your changes
+2. Install prerequisites (OpenJDK 21 LTS, Maven 3.9+, Python 3.11+, Node.js 20+ for `web-ui`) as detailed in **[DEVELOPMENT.md](DEVELOPMENT.md)**.
+3. Create a dedicated feature or fix branch:
    ```bash
-   git checkout -b feature/your-feature-name
+   git checkout -b fix/describe-change
    ```
 
-## How Can I Contribute?
+---
 
-### Reporting Bugs
+## Development & Test Verification
 
-Before creating a bug report:
-- Check [existing issues](../../issues) to avoid duplicates
-- Use the latest version
-- Collect information about the bug (logs, environment)
-
-**Good bug reports include:**
-- Clear title and description
-- Steps to reproduce
-- Expected vs actual behavior
-- Environment details (OS, Java version, Docker version)
-- Relevant log output
-
-### Suggesting Enhancements
-
-- Use a clear, descriptive title
-- Explain why this enhancement would be useful
-- Provide examples of how it would work
-- List any potential drawbacks
-
-### Pull Requests
-
-1. Update README.md if user-facing changes
-2. Update DEVELOPMENT.md if dev-facing changes
-3. Add/update tests for any new functionality
-4. Ensure all tests pass
-5. Update CHANGELOG.md under [Unreleased]
-6. Follow style guidelines below
-
-## Development Workflow
-
-### 1. Setup Development Environment
+Run verification suites for all modules touched by your change (see **[DEVELOPMENT.md](DEVELOPMENT.md)** for full CI parity instructions):
 
 ```bash
-# Start all services
-docker compose up --build
+# Java Multi-Module Build, Tests & Enforced JaCoCo Coverage Checks
+mvn install
 
-# Or for local development (see DEVELOPMENT.md)
-cd java-control-plane && mvn clean package -DskipTests
+# Single module re-test (install parent + core first if modifying java-control-plane)
+mvn -pl java-control-plane test
+mvn -pl desktop-ui test
+mvn -pl cli test
+
+# Python Predictor Suite
+cd python-predictor && pytest tests/ -v
+
+# Web UI Lint & Security Audit
+cd web-ui && npm run lint && npm audit
 ```
 
-### 2. Make Changes
+### Real Enforced JaCoCo Coverage Gates
 
-- Write code following style guidelines
-- Add tests for new functionality
-- Run tests locally before pushing
+CI fails automatically if a build drops below the configured thresholds:
 
-### 3. Test Your Changes
+| Module | Instruction Minimum | Branch Minimum | Exclusions |
+|---|---:|---:|---|
+| `java-control-plane` | **55%** (`0.55`) | **40%** (`0.40`) | Generated protobuf stubs & REST controllers (`api/**`) |
+| `desktop-ui` | **30%** (`0.30`) | **14%** (`0.14`) | JavaFX UI views (`view/**`, `DesktopApp*`) |
 
-Run the module(s) your change actually touches — see
-[DEVELOPMENT.md's Testing section](DEVELOPMENT.md#-testing) for the exact commands for each of the four
-modules (`java-control-plane`, `desktop-ui`, `cli`, `python-predictor`) and what CI itself runs. In short:
+---
 
-```bash
-# Whichever Java module(s) you touched
-cd java-control-plane   # or desktop-ui, or cli
-mvn clean test
+## Style & Correctness Guidelines
 
-# Python
-cd python-predictor
-pytest tests/ -v
+<details>
+<summary><b>Click to expand Java, Python, TypeScript & Telemetry Guidelines</b></summary>
 
-# Server-side smoke test (only meaningful for control-plane/predictor changes)
-docker compose up --build -d
-sleep 15
-python scripts/integration-test.py
-docker compose down
-```
+### Java (`java-control-plane`, `desktop-ui`, `cli`)
+- Target **Java 21** idioms (`record`, `var`, switch expressions), 4-space indentation, `<= 120` chars/line.
+- Use **SLF4J** (`LoggerFactory`) — never commit `System.out.println()`.
+- **No Fake Metrics:** Missing or unreadable telemetry must report unavailable (`cpu_available=false`), never `0.0` or `Math.random()`.
+- **ConcurrentHashMap Discipline:** Mutate `NodeRecord` atomically via `compute` / `computeIfPresent`; never log, write metrics, or call external I/O inside a remapping lambda.
+- Run real in-process gRPC / socket / file tests instead of mocking out the mechanism under test.
 
-### 4. Commit and Push
+### Python (`python-predictor`, `benchmarks`)
+- Target **Python 3.11+**, type hints on public APIs, PEP 8 formatting (`<= 100` chars), `logging` module (not `print` in services).
+- Share `features.extract_features(...)` identically between offline training scripts and online gRPC serving.
 
-```bash
-git add .
-git commit -m "feat: add your feature description"
-git push origin feature/your-feature-name
-```
+### Next.js Dashboard (`web-ui`)
+- TypeScript strictness, App Router conventions, clean `npm run lint` and `npm audit` (0 high/critical advisories).
 
-### 5. Create Pull Request
+</details>
 
-- Fill in the PR template
-- Link related issues
-- Request review from maintainers
+---
 
-## Style Guidelines
+## Commit Message Convention
 
-### Java
+This project does **not** use Conventional Commits (`feat:` / `fix:` / `docs:` prefixes). Write a **plain imperative subject naming the real change**, followed by a body explaining **why**—what failed, how it was observed, and what invariant holds now:
 
-- **Java 21** features are encouraged (switch expressions, var, records)
-- **No `System.out.println()`** — use SLF4J logging
-- **Real OS readings only** — never fake or random data in production code
-- **Thread-safe by default** — use volatile, AtomicInteger, ConcurrentHashMap
-- **Maximum line length:** 120 characters
-- **Indentation:** 4 spaces (no tabs)
-
-**Good Example:**
-```java
-public class NodeRecord {
-    private final String nodeId;
-    private volatile float cpuUsage;
-    
-    public void setCpuUsage(float cpuUsage) {
-        this.cpuUsage = cpuUsage;
-    }
-}
-```
-
-**Bad Example:**
-```java
-public class BadCode {
-    // Don't use println
-    System.out.println("Debug: " + value);
-    
-    // Don't use random for metrics
-    float cpu = (float) (Math.random() * 100);
-}
-```
-
-### Python
-
-- **Type hints** where possible
-- **f-strings** for string formatting
-- **logging module** (not print)
-- Follow **PEP 8**
-- **Maximum line length:** 100 characters
-
-**Good Example:**
-```python
-import logging
-
-LOG = logging.getLogger(__name__)
-
-def get_prediction(node_id: str, cpu: float) -> dict:
-    LOG.info(f"Processing node {node_id}")
-    return {"load": cpu * 0.5}
-```
-
-### Documentation
-
-- Use clear, concise language
-- Include code examples
-- Update table of contents if adding sections
-- Check spelling and grammar
-
-## Commit Messages
-
-This project does **not** use Conventional Commits (`feat:`/`fix:`/`docs:` prefixes) — check `git log`
-and you won't find any. The real, established convention is a plain, descriptive, imperative-mood
-subject line that says what changed and, critically, **why** — the reasoning is what a future reader
-actually needs, since the diff itself already shows *what* changed:
-
-```
+```text
 Fix TaskExecutionService.shutdown() to actually wait for in-flight work
 
 executor.shutdown() alone stops new submissions but doesn't block until an
@@ -201,118 +117,24 @@ idiom DockerResourcesMonitoringService.stopMonitoring() already uses
 elsewhere in this codebase.
 ```
 
-The subject line names the real thing that changed (a class, a behavior, a bug) — not a category label.
-The body explains the *why*: what was broken, how it was found (a real test failure, a live run, a
-CVE advisory — not "seemed like a good idea"), and what the fix actually does. Look through recent
-`git log` output before your first commit here; matching the existing tone matters more than any fixed
-template.
+---
 
-### Examples
+## Pull Request Checklist
 
-```bash
-# Good — real, specific, explains why
-Fix a stale README callout claiming nx image/volume/network writes and bounded log replay aren't built
-Pin xgboost to a version CI's own resolver can actually see
-Fix TaskExecutionService.shutdown() to actually wait for in-flight work
+Using [`.github/pull_request_template.md`](.github/pull_request_template.md):
 
-# Bad — vague, no reasoning, or a category label standing in for a real description
-updated code
-fix
-added some stuff
-feat: add feature
-```
-
-## Pull Request Process
-
-### Before Submitting
-
-- [ ] Tests pass locally
-- [ ] Code follows style guidelines
-- [ ] Documentation updated (if needed)
-- [ ] CHANGELOG.md updated under [Unreleased]
-- [ ] Commit messages follow conventions
-- [ ] Branch is up to date with main
-
-### PR Description Template
-
-```markdown
-## What
-Brief description of changes
-
-## Why
-Explanation of why these changes are needed
-
-## How
-Technical details of implementation
-
-## Testing
-- [ ] Unit tests added/updated
-- [ ] Integration tests pass
-- [ ] Manual testing completed
-
-## Screenshots (if UI changes)
-Before/After screenshots
-
-## Related Issues
-Fixes #123, Relates to #456
-```
-
-### Review Process
-
-1. **Automated checks** must pass (CI/CD, tests)
-2. **Code review** by at least one maintainer
-3. **Approval** required before merge
-4. **Squash merge** preferred for clean history
-
-## Testing Requirements
-
-### Unit Tests
-
-- Required for all new public methods
-- Use descriptive test names
-- Follow AAA pattern (Arrange, Act, Assert)
-
-```java
-@Test
-void testNodeMarkedDeadAfterTimeout() {
-    // Arrange
-    NodeRecord record = new NodeRecord("node1", "192.168.1.1", 50051, "host1");
-    record.setLastHeartbeatMillis(System.currentTimeMillis() - 10_000);
-    
-    // Act
-    monitor.checkHeartbeats();
-    
-    // Assert
-    assertEquals("SUSPECTED_DEAD", record.getStatus());
-}
-```
-
-### Coverage Requirements
-
-- **Minimum:** 60% instruction coverage
-- **Target:** 80%+ for all components
-- **CI will fail** if coverage drops below threshold
-
-### Integration Tests
-
-- Required for feature-level changes
-- Must pass before PR can be merged
-- Use `scripts/integration-test.py` as template
-
-## Questions?
-
-- Open an issue for questions
-- Check existing documentation first
-- Join discussions in pull requests
-
-## Recognition
-
-Contributors are credited in commit history and mentioned in release notes (`CHANGELOG.md`) — there is
-no separate `CONTRIBUTORS.md` file in this repository to be listed in.
-
-Thank you for contributing! 🎉
+- [ ] Tests pass across all affected modules (`mvn install`, `pytest tests/ -v`, `npm run lint` & `npm audit`)
+- [ ] Enforced JaCoCo coverage thresholds (`55%` core / `30%` UI) remain satisfied
+- [ ] Security changes reviewed against [SECURITY.md](SECURITY.md) (no plaintext secrets/tokens logged; owner-only ACLs respected)
+- [ ] Documentation & `[Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md) reflect user-visible or API changes
+- [ ] Imperative commit subjects & explanatory reasoning in commit bodies
 
 ---
 
-**Maintainers:** Team Next-Gen  
-**Last Updated:** September 2026
+## Recognition
+
+Contributors are recognized in git commit history and [`CHANGELOG.md`](CHANGELOG.md) release entries (no separate `CONTRIBUTORS.md` is maintained).
+
+---
+
+*Maintained by Team Next-Gen*

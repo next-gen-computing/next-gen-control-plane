@@ -42,4 +42,25 @@ public final class SynchronizedStreamObserver<T> implements StreamObserver<T> {
             delegate.onCompleted();
         }
     }
+
+    /**
+     * Atomically detaches and terminates every registered outbound observer with {@code error}.
+     * Removing before calling {@code onError} prevents a subsequent late gRPC close callback from
+     * unregistering a newer stream that re-registered in the meantime.
+     */
+    public static <K, V> int closeAll(java.util.concurrent.ConcurrentHashMap<K, StreamObserver<V>> channels,
+                                      Throwable error) {
+        int closed = 0;
+        for (var entry : java.util.List.copyOf(channels.entrySet())) {
+            if (channels.remove(entry.getKey(), entry.getValue())) {
+                try {
+                    entry.getValue().onError(error);
+                } catch (RuntimeException ignored) {
+                    // Remote stream may already be half-closed.
+                }
+                closed++;
+            }
+        }
+        return closed;
+    }
 }

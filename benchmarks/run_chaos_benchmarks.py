@@ -57,7 +57,10 @@ def main() -> int:
         ("mttr_benchmark.py", "30-Trial Proactive Migration MTTR Evaluation"),
         ("raft_partition_benchmark.py", "25-Experiment Raft Network Partition Resilience"),
         ("risk_classification_benchmark.py", "Risk Classifier ROC-AUC Evaluation"),
-        ("load_forecast_benchmark.py", "Load Forecaster RMSE & MAE Evaluation")
+        ("load_forecast_benchmark.py", "Load Forecaster RMSE & MAE Evaluation"),
+        # ── Added for Reviewer #1: comparison + scalability/stress experiments ──
+        ("comparison_benchmark.py", "Comparison vs. Existing Methods (Kubernetes / Mesos / Naive Reactive)"),
+        ("scalability_benchmark.py", "Scalability & Stress: Larger Clusters, Concurrent Workloads, Repeated Failures, Network Disruptions"),
     ]
 
     all_passed = True
@@ -71,6 +74,8 @@ def main() -> int:
     raft_file = os.path.join(RESULTS_DIR, "raft_25_partitions.json")
     risk_file = os.path.join(RESULTS_DIR, "risk_classification_roc_auc.json")
     load_file = os.path.join(RESULTS_DIR, "load_forecast_rmse.json")
+    comparison_file = os.path.join(RESULTS_DIR, "comparison_vs_existing_methods.json")
+    scalability_file = os.path.join(RESULTS_DIR, "scalability_stress_benchmark.json")
 
     master_summary = {
         "suite": "Next-Gen Control Plane Comprehensive IEEE Benchmark Suite",
@@ -81,7 +86,9 @@ def main() -> int:
             "mttr_30_trials.json",
             "raft_25_partitions.json",
             "risk_classification_roc_auc.json",
-            "load_forecast_rmse.json"
+            "load_forecast_rmse.json",
+            "comparison_vs_existing_methods.json",
+            "scalability_stress_benchmark.json",
         ]
     }
 
@@ -109,6 +116,35 @@ def main() -> int:
         with open(load_file, "r", encoding="utf-8") as f:
             ld = json.load(f)
             master_summary["load_forecasting_summary"] = ld.get("paper_table_comparison", {})
+
+    if os.path.exists(comparison_file):
+        with open(comparison_file, "r", encoding="utf-8") as f:
+            cmp = json.load(f)
+            master_summary["comparison_summary"] = cmp.get("key_findings", {})
+
+    if os.path.exists(scalability_file):
+        with open(scalability_file, "r", encoding="utf-8") as f:
+            sc = json.load(f)
+            exps = sc.get("experiments", {})
+            master_summary["scalability_summary"] = {
+                "cluster_sizes_tested": [
+                    r["cluster_size"]
+                    for r in exps.get("exp1_cluster_scalability", {}).get("results_by_cluster_size", [])
+                ],
+                "max_concurrent_tasks_tested": max(
+                    (r["concurrent_tasks"]
+                     for r in exps.get("exp2_concurrent_workloads", {}).get("results_by_concurrency", [])),
+                    default=0
+                ),
+                "max_cascading_failures_tested": max(
+                    (r["failures_injected"]
+                     for r in exps.get("exp3_repeated_failures", {}).get("results_by_failure_count", [])),
+                    default=0
+                ),
+                "network_modes_tested": len(
+                    exps.get("exp4_network_disruptions", {}).get("results_by_network_mode", [])
+                ),
+            }
 
     master_out = os.path.join(RESULTS_DIR, "comprehensive_ieee_benchmark_report.json")
     Path(master_out).write_text(json.dumps(master_summary, indent=2), encoding="utf-8")

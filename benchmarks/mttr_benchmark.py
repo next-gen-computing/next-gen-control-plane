@@ -10,6 +10,28 @@ memory saturation) and measures the exact end-to-end recovery time:
 Produces real, reproducible statistical metrics across 30 independent trials:
   - Mean, Median, Std Dev, Min, Max, P95, P99
   - Compares against conventional reactive heartbeat failure timeouts (e.g. k8s 40s+300s)
+
+IMPORTANT — MEASUREMENT SCOPE AND LIMITATIONS:
+─────────────────────────────────────────────────────────────────────────────
+The 30-trial MTTR figures produced by this script measure the latency of the
+in-process risk evaluation pipeline (Layers 1 + 2) in isolation, using synthetic
+telemetry constructed to represent a worst-case degrading node.
+
+The ~14 ms "detection-to-mitigation" latency figure cited in the IEEE paper is
+based on a SINGLE live end-to-end experiment where:
+  - A real gRPC-connected node agent was deliberately degraded
+  - The control plane's RiskMonitor detected the AT_RISK transition
+  - ProactiveMigrator.java issued task reassignment over the loopback network
+
+This single-measurement figure should NOT be treated as a statistically validated
+mean. It demonstrates feasibility and order-of-magnitude correctness.  Repeating
+this live experiment across multiple trials with different network conditions and
+task sizes is planned for the final validation phase of the project.
+
+The 30-trial statistical figures from THIS SCRIPT measure the same computational
+pipeline on synthetic data and represent the CPU-bound processing latency component.
+Both results are complementary and must be clearly distinguished in the paper.
+─────────────────────────────────────────────────────────────────────────────
 """
 
 from __future__ import annotations
@@ -153,6 +175,12 @@ def main(argv: list[str] | None = None) -> int:
         "benchmark": "Proactive Migration MTTR (30 Trials)",
         "trials_count": len(trials_data),
         "timestamp_epoch_ms": int(time.time() * 1000),
+        "measurement_scope": (
+            "30-trial synthetic benchmark of the in-process risk pipeline (CPU-bound latency). "
+            "The ~14 ms detection-to-mitigation figure in the IEEE paper is from a SINGLE live "
+            "end-to-end gRPC experiment — it represents feasibility, not a statistically validated mean. "
+            "Repeating the live experiment across multiple trials is planned for final validation."
+        ),
         "summary_statistics_ms": {
             "mean": float(np.mean(mttr_values)),
             "median": float(np.median(mttr_values)),

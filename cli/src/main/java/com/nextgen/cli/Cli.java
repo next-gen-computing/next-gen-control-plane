@@ -144,7 +144,8 @@ public final class Cli {
     // ── Shared connection/credential plumbing ─────────────────────────────
 
     private static Path cliHomeDir() {
-        return Path.of(System.getProperty("user.home", "."), ".nextgen", "cli");
+        String defaultDir = Path.of(System.getProperty("user.home", "."), ".nextgen", "cli").toString();
+        return Path.of(com.nextgen.controlplane.EnvConfig.stringValue("NEXTGEN_CLI_DIR", defaultDir));
     }
 
     private static Path endpointFile() {
@@ -196,9 +197,9 @@ public final class Cli {
      * gets the same real bound through this one helper. */
     private static final long DEFAULT_RPC_TIMEOUT_SECONDS = 10;
 
-    private static ControlPlaneServiceGrpc.ControlPlaneServiceBlockingStub blockingStub(
+    static ControlPlaneServiceGrpc.ControlPlaneServiceBlockingStub blockingStub(
             ControlPlaneConnection connection) {
-        return blockingStub(connection).withDeadlineAfter(DEFAULT_RPC_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        return connection.blockingStub().withDeadlineAfter(DEFAULT_RPC_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 
     // ── nx enrol ───────────────────────────────────────────────────────

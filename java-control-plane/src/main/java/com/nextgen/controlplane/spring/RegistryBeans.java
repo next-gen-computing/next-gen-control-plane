@@ -1,6 +1,8 @@
 package com.nextgen.controlplane.spring;
 
 import com.nextgen.controlplane.NodeRegistry;
+import com.nextgen.controlplane.job.JobCoordinator;
+import com.nextgen.controlplane.task.TaskDispatcher;
 import com.nextgen.controlplane.task.TaskRegistry;
 import com.nextgen.controlplane.job.JobRegistry;
 import org.springframework.context.annotation.Bean;
@@ -23,15 +25,28 @@ public class RegistryBeans {
 
     // ── Static holders — set by ControlPlaneServer before Spring context starts ──
 
-    private static NodeRegistry  nodeRegistry;
-    private static TaskRegistry  taskRegistry;
-    private static JobRegistry   jobRegistry;
+    private static NodeRegistry   nodeRegistry;
+    private static TaskRegistry   taskRegistry;
+    private static JobRegistry    jobRegistry;
+    private static JobCoordinator jobCoordinator;
+    private static TaskDispatcher taskDispatcher;
+
+    public record JobCoordinatorHolder(JobCoordinator coordinator) {}
+    public record TaskDispatcherHolder(TaskDispatcher dispatcher) {}
 
     /** Called by {@code ControlPlaneServer.start()} before {@code startSpringContext()}. */
     public static void setRegistries(NodeRegistry nodes, TaskRegistry tasks, JobRegistry jobs) {
-        RegistryBeans.nodeRegistry = nodes;
-        RegistryBeans.taskRegistry = tasks;
-        RegistryBeans.jobRegistry  = jobs;
+        setRegistries(nodes, tasks, jobs, null, null);
+    }
+
+    /** Called by {@code ControlPlaneServer.start()} to wire live coordinators alongside registries. */
+    public static void setRegistries(NodeRegistry nodes, TaskRegistry tasks, JobRegistry jobs,
+                                     JobCoordinator coordinator, TaskDispatcher dispatcher) {
+        RegistryBeans.nodeRegistry   = nodes;
+        RegistryBeans.taskRegistry   = tasks;
+        RegistryBeans.jobRegistry    = jobs;
+        RegistryBeans.jobCoordinator = coordinator;
+        RegistryBeans.taskDispatcher = dispatcher;
     }
 
     // ── Spring @Bean factory methods ─────────────────────────────────────────
@@ -58,5 +73,15 @@ public class RegistryBeans {
             jobRegistry = new JobRegistry();
         }
         return jobRegistry;
+    }
+
+    @Bean
+    public JobCoordinatorHolder jobCoordinatorHolder() {
+        return new JobCoordinatorHolder(jobCoordinator);
+    }
+
+    @Bean
+    public TaskDispatcherHolder taskDispatcherHolder() {
+        return new TaskDispatcherHolder(taskDispatcher);
     }
 }

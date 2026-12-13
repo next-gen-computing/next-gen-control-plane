@@ -53,6 +53,9 @@ enum TaskKind {
   // Stage L: one service from a distributed docker-compose-style project — see
   // com.nextgen.agent.task.DockerComposeServiceExecutor. payload_json documents the resolved spec.
   TASK_KIND_DOCKER_COMPOSE_SERVICE = 2;
+  // Generic real-world workload (user scripts, folders, datasets, CLI binaries) executed in an
+  // isolated temp workspace on the assigned worker node — see CustomWorkloadExecutor.
+  TASK_KIND_CUSTOM_WORKLOAD        = 3;
 }
 
 // Lifecycle of one real task, tracked server-side in TaskRegistry. Distinct from NodeStatus: a task's

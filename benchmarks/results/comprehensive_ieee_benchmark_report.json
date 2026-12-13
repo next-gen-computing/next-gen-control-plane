@@ -1,23 +1,25 @@
 {
   "suite": "Next-Gen Control Plane Comprehensive IEEE Benchmark Suite",
-  "timestamp_epoch_ms": 1794764113344,
-  "total_elapsed_seconds": 44.34,
+  "timestamp_epoch_ms": 1796101633003,
+  "total_elapsed_seconds": 10.64,
   "status": "ALL_PASSED",
   "artifacts_generated": [
     "mttr_30_trials.json",
     "raft_25_partitions.json",
     "risk_classification_roc_auc.json",
-    "load_forecast_rmse.json"
+    "load_forecast_rmse.json",
+    "comparison_vs_existing_methods.json",
+    "scalability_stress_benchmark.json"
   ],
   "mttr_summary": {
-    "mean": 1.6466166666666666,
-    "median": 1.5806499999999999,
-    "std_dev": 0.36528970702109237,
-    "min": 1.0142,
-    "max": 2.3102,
-    "p90": 2.22504,
-    "p95": 2.25432,
-    "p99": 2.29744
+    "mean": 1.6577333333333335,
+    "median": 1.51925,
+    "std_dev": 0.6559526392117717,
+    "min": 0.9295,
+    "max": 4.5728,
+    "p90": 2.16671,
+    "p95": 2.2123649999999997,
+    "p99": 3.895882000000002
   },
   "raft_summary": {
     "experiments_passed": 25,
@@ -39,5 +41,27 @@
     "cpu_lstm_rmse": 3.942,
     "mem_naive_rmse": 2.571,
     "mem_lstm_rmse": 1.857
+  },
+  "comparison_summary": {
+    "nextgen_mean_mttr_ms": 4058.79,
+    "nextgen_vs_kubernetes_speedup": 83.9,
+    "nextgen_vs_mesos_speedup": 51.8,
+    "nextgen_vs_naive_speedup": 36.7,
+    "nextgen_task_completion_pct": 89.33,
+    "nextgen_proactive_detection_pct": 61.33
+  },
+  "scalability_summary": {
+    "cluster_sizes_tested": [
+      5,
+      10,
+      15,
+      20,
+      30,
+      40,
+      50
+    ],
+    "max_concurrent_tasks_tested": 100,
+    "max_cascading_failures_tested": 10,
+    "network_modes_tested": 6
   }
 }

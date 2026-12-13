@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" width="100%" height="100%">
+  <defs>
+    <linearGradient id="secBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050811"/>
+      <stop offset="60%" stop-color="#0a1224"/>
+      <stop offset="100%" stop-color="#071923"/>
+    </linearGradient>
+    <radialGradient id="shieldGlow" cx="22%" cy="52%" r="36%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#050811" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shieldFace" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="shieldSide" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#065f46"/>
+      <stop offset="100%" stop-color="#022c22"/>
+    </linearGradient>
+    <linearGradient id="layerCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0f2544"/>
+      <stop offset="100%" stop-color="#0c1b36"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#000000" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="470" rx="16" fill="url(#secBg)"/>
+  <rect width="1200" height="470" rx="16" fill="url(#shieldGlow)"/>
+  <rect x="1" y="1" width="1198" height="468" rx="15" fill="none" stroke="#164e63" stroke-width="1.4"/>
+
+  <!-- Header -->
+  <text x="48" y="46" fill="#34d399" font-family="Consolas, monospace" font-size="12" font-weight="700" letter-spacing="1.5">DEFENSE-IN-DEPTH TRUST PIPELINE</text>
+  <text x="48" y="78" fill="#ffffff" font-family="Segoe UI, sans-serif" font-size="28" font-weight="800">Zero-Trust PKI, Interceptor Chain &amp; Cryptographic Controls</text>
+
+  <!-- Left 3D Isometric Shield -->
+  <g transform="translate(55, 118)" filter="url(#cardShadow)">
+    <!-- 3D Concentric Rings -->
+    <ellipse cx="145" cy="185" rx="132" ry="62" fill="none" stroke="#10b981" stroke-opacity="0.28" stroke-width="1.5" stroke-dasharray="6,5"/>
+    <ellipse cx="145" cy="185" rx="95" ry="44" fill="none" stroke="#22d3ee" stroke-opacity="0.38" stroke-width="1.5"/>
+
+    <!-- 3D Extruded Shield Body -->
+    <path d="M 152,22 L 246,58 L 246,148 C 246,210 152,256 152,256 L 142,250 C 142,250 48,204 48,142 L 48,52 Z" fill="url(#shieldSide)" transform="translate(8,8)"/>
+    <path d="M 145,18 L 238,54 L 238,144 C 238,204 145,248 145,248 C 145,248 52,204 52,144 L 52,54 Z" fill="url(#shieldFace)" stroke="#a7f3d0" stroke-width="1.6"/>
+    <path d="M 145,32 L 222,62 L 222,140 C 222,190 145,228 145,228 C 145,228 68,190 68,140 L 68,62 Z" fill="#064e3b" fill-opacity="0.72" stroke="#6ee7b7" stroke-opacity="0.6"/>
+
+    <!-- Keyhole / Lock Badge on Shield -->
+    <rect x="115" y="102" width="60" height="52" rx="10" fill="#022c22" stroke="#34d399" stroke-width="2"/>
+    <path d="M 129,102 V 86 A 16,16 0 0 1 161,86 V 102" fill="none" stroke="#a7f3d0" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="145" cy="124" r="6" fill="#34d399"/>
+    <rect x="142" y="128" width="6" height="12" rx="2" fill="#34d399"/>
+    <text x="145" y="182" text-anchor="middle" fill="#ecfdf5" font-family="Consolas, monospace" font-size="11" font-weight="700">EC P-256</text>
+    <text x="145" y="198" text-anchor="middle" fill="#a7f3d0" font-family="Consolas, monospace" font-size="10">TLS 1.3 mTLS</text>
+
+    <rect x="18" y="276" width="254" height="36" rx="8" fill="#0b1324" stroke="#10b981" stroke-opacity="0.5"/>
+    <text x="145" y="298" text-anchor="middle" fill="#6ee7b7" font-family="Consolas, monospace" font-size="11" font-weight="700">ZERO OPEN WORKER INGRESS PORTS</text>
+  </g>
+
+  <!-- Right 3D Defense-in-Depth Pipeline Stack (6 Stages) -->
+  <g transform="translate(385, 112)" filter="url(#cardShadow)">
+    <!-- Stage 1 -->
+    <g transform="translate(0, 0)">
+      <rect x="6" y="6" width="370" height="92" rx="10" fill="#030712"/>
+      <rect x="0" y="0" width="370" height="92" rx="10" fill="url(#layerCyan)" stroke="#22d3ee" stroke-opacity="0.55"/>
+      <rect x="0" y="0" width="6" height="92" rx="3" fill="#22d3ee"/>
+      <text x="20" y="26" fill="#22d3ee" font-family="Consolas, monospace" font-size="12" font-weight="700">1. TRANSPORT &amp; ADMISSION GATE</text>
+      <text x="20" y="48" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">TlsConfig (JDK TLS 1.3) + NodeAdmissionGate</text>
+      <text x="20" y="68" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">ClientAuth.OPTIONAL bootstrap; quarantine approval +</text>
+      <text x="20" y="83" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">outbound-only connections behind NAT.</text>
+    </g>
+
+    <!-- Stage 2 -->
+    <g transform="translate(396, 0)">
+      <rect x="6" y="6" width="370" height="92" rx="10" fill="#030712"/>
+      <rect x="0" y="0" width="370" height="92" rx="10" fill="url(#layerCyan)" stroke="#34d399" stroke-opacity="0.55"/>
+      <rect x="0" y="0" width="6" height="92" rx="3" fill="#34d399"/>
+      <text x="20" y="26" fill="#34d399" font-family="Consolas, monospace" font-size="12" font-weight="700">2. ENROLLMENT RATE LIMITER</text>
+      <text x="20" y="48" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">RateLimitInterceptor + TokenBucket</text>
+      <text x="20" y="68" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">Dual-tier per-IP (IPv4 / IPv6 /64 prefix) &amp; global bucket.</text>
+      <text x="20" y="83" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">Ignores spoofable X-Forwarded-For; caps memory at 10k keys.</text>
+    </g>
+
+    <!-- Stage 3 -->
+    <g transform="translate(0, 114)">
+      <rect x="6" y="6" width="370" height="92" rx="10" fill="#030712"/>
+      <rect x="0" y="0" width="370" height="92" rx="10" fill="url(#layerCyan)" stroke="#a78bfa" stroke-opacity="0.55"/>
+      <rect x="0" y="0" width="6" height="92" rx="3" fill="#a78bfa"/>
+      <text x="20" y="26" fill="#a78bfa" font-family="Consolas, monospace" font-size="12" font-weight="700">3. SINGLE-USE 256-BIT TOKENS &amp; CA</text>
+      <text x="20" y="48" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">EnrollmentTokenStore + CertificateAuthority</text>
+      <text x="20" y="68" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">SHA-256 hash-only storage, Raft-replicated minting, CSR</text>
+      <text x="20" y="83" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">subject discarded -> bound to token's nodeId + SPIFFE URI.</text>
+    </g>
+
+    <!-- Stage 4 -->
+    <g transform="translate(396, 114)">
+      <rect x="6" y="6" width="370" height="92" rx="10" fill="#030712"/>
+      <rect x="0" y="0" width="370" height="92" rx="10" fill="url(#layerCyan)" stroke="#f43f5e" stroke-opacity="0.55"/>
+      <rect x="0" y="0" width="6" height="92" rx="3" fill="#f43f5e"/>
+      <text x="20" y="26" fill="#fb7185" font-family="Consolas, monospace" font-size="12" font-weight="700">4. PER-RPC POLICY &amp; REVOCATION</text>
+      <text x="20" y="48" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">MtlsPolicyInterceptor + CertificateDenylist</text>
+      <text x="20" y="68" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">LdapName CN extraction + live serial denylist kills next</text>
+      <text x="20" y="83" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">RPC on already-open gRPC streams + auto-renewal at 2/3 TTL.</text>
+    </g>
+
+    <!-- Stage 5 -->
+    <g transform="translate(0, 228)">
+      <rect x="6" y="6" width="370" height="92" rx="10" fill="#030712"/>
+      <rect x="0" y="0" width="370" height="92" rx="10" fill="url(#layerCyan)" stroke="#fbbf24" stroke-opacity="0.55"/>
+      <rect x="0" y="0" width="6" height="92" rx="3" fill="#fbbf24"/>
+      <text x="20" y="26" fill="#fbbf24" font-family="Consolas, monospace" font-size="12" font-weight="700">5. DATA AT REST &amp; AUTHENTICATION</text>
+      <text x="20" y="48" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">SecretStore (AES-256-GCM) + PkiPaths + PBKDF2</text>
+      <text x="20" y="68" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">12B IV + 128-bit GCM auth tag; POSIX 0600 / Windows ACL;</text>
+      <text x="20" y="83" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">PBKDF2WithHmacSHA256 (120k iter) desktop password hashing.</text>
+    </g>
+
+    <!-- Stage 6 -->
+    <g transform="translate(396, 228)">
+      <rect x="6" y="6" width="370" height="92" rx="10" fill="#030712"/>
+      <rect x="0" y="0" width="370" height="92" rx="10" fill="url(#layerCyan)" stroke="#38bdf8" stroke-opacity="0.55"/>
+      <rect x="0" y="0" width="6" height="92" rx="3" fill="#38bdf8"/>
+      <text x="20" y="26" fill="#38bdf8" font-family="Consolas, monospace" font-size="12" font-weight="700">6. EXECUTION INTEGRITY &amp; DEPENDENCIES</text>
+      <text x="20" y="48" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">Task Fencing + SHA-256 Contexts + Patched Supply Chain</text>
+      <text x="20" y="68" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">Channel-stamped node ownership fencing drops stale/zombie</text>
+      <text x="20" y="83" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="11.5">reports; patched pgjdbc 42.7.15, Jackson 2.23, Next 16.5.1.</text>
+    </g>
+  </g>
+</svg>

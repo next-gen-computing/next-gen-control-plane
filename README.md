@@ -1,30 +1,28 @@
 <div align="center">
 
-# ⚡ Next-Gen Control Plane
+<img src="docs/assets/hero-3d-banner.svg" alt="Next-Gen Control Plane 3D Isometric Control Architecture" width="100%"/>
 
-**Enterprise-Grade Distributed Control Plane & Edge Compute Orchestrator**  
-*Autonomous cluster management across the open internet featuring embedded Raft consensus, zero-trust NAT traversal, sub-second proactive task migration, and dual-layer predictive risk intelligence.*
+# Next-Gen Control Plane
 
-[![Build Status](https://img.shields.io/badge/build-1.0--SNAPSHOT-blue.svg)](pom.xml)
-[![Java](https://img.shields.io/badge/Java-21%20LTS-orange.svg?logo=openjdk)](https://openjdk.org)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-green.svg?logo=springboot)](https://spring.io/projects/spring-boot)
-[![Next.js](https://img.shields.io/badge/Next.js-16.4-black?logo=next.js)](https://nextjs.org)
-[![React](https://img.shields.io/badge/React-19.3-61DAFB?logo=react)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6?logo=typescript)](https://www.typescriptlang.org)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql)](https://www.postgresql.org)
-[![gRPC](https://img.shields.io/badge/gRPC-1.83-green.svg?logo=grpc)](https://grpc.io)
-[![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg?logo=python)](https://python.org)
-[![Docker](https://img.shields.io/badge/Docker-Compose%20v2-2496ED.svg?logo=docker)](https://docs.docker.com/compose/)
-[![Prometheus](https://img.shields.io/badge/Prometheus-Monitoring-E6522C?logo=prometheus)](https://prometheus.io)
-[![Tests](https://img.shields.io/badge/Tests-880%2B%20Passing-brightgreen.svg)](java-control-plane/src/test/)
-[![JaCoCo](https://img.shields.io/badge/JaCoCo-%3E80%25%20Coverage-success.svg)](pom.xml)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+**Zero-Trust Edge Compute Orchestrator & Predictive Fault-Tolerant Control Plane**
 
-<p align="center">
-  <b>Multi-Module High-Performance Architecture</b> • Physical commodity nodes across the open internet • Zero inbound open ports • Custom Figure-8 Raft consensus • Sub-second pre-failure task migration • Dual operator interfaces (Web & Desktop)
+[![Build](https://img.shields.io/badge/version-1.0--SNAPSHOT-0ea5e9?style=for-the-badge)](pom.xml)
+[![Java](https://img.shields.io/badge/Java-21_LTS-f97316?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.org)
+[![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.16-10b981?style=for-the-badge&logo=springboot&logoColor=white)](java-control-plane/pom.xml)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5.1-0f172a?style=for-the-badge&logo=nextdotjs&logoColor=white)](web-ui/package.json)
+[![gRPC](https://img.shields.io/badge/gRPC-1.83.1_HTTP%2F2-22d3ee?style=for-the-badge)](proto/control_plane.proto)
+[![Security](https://img.shields.io/badge/Security-EC_P--256_mTLS-34d399?style=for-the-badge)](SECURITY.md)
+[![License](https://img.shields.io/badge/License-MIT-6366f1?style=for-the-badge)](LICENSE)
+
+<p>
+  <b>Zero Inbound Worker Ports</b> &nbsp;•&nbsp;
+  <b>Embedded 3-Replica Raft (Figure-8 Safe)</b> &nbsp;•&nbsp;
+  <b>Dual-Layer Predictive Risk &amp; 4s Proactive Migration</b> &nbsp;•&nbsp;
+  <b>Hamilton-Hare Capacity Splitting</b> &nbsp;•&nbsp;
+  <b>Multi-Node Docker Relay</b>
 </p>
 
-[Quick Start](#-quick-start) • [Architecture](#-system-architecture) • [Core Pillars](#-core-technical-pillars) • [Technology Stack](#-technology-stack) • [Algorithms](#-core-algorithms) • [Documentation Hub](#-documentation-hub)
+[Overview](#-executive-overview) • [Architecture](#-system-architecture) • [Quick Start](#-quick-start) • [Security](SECURITY.md) • [Algorithms](ALGORITHMS.md) • [Benchmarks](BENCHMARKS.md) • [Configuration](#-configuration-reference) • [Docs](#-documentation-hub)
 
 </div>
 
@@ -32,245 +30,272 @@
 
 ## 🌟 Executive Overview
 
-**Next-Gen Control Plane** is a distributed control plane engineered to aggregate heterogeneous, commodity computing devices (laptops, workstations, and edge servers) across the open internet into a resilient, self-healing compute cluster. 
+**Next-Gen Control Plane** aggregates heterogeneous commodity hardware—laptops behind home Carrier-Grade NAT (CGNAT), lab workstations behind university firewalls, and cloud VMs—into a unified, self-healing compute and container orchestrator.
 
-Unlike conventional orchestrators (such as Kubernetes or Nomad) that assume high-bandwidth, flat datacenter networks with open inbound ports and static failure timeouts, Next-Gen Control Plane solves the fundamental challenges of edge computing:
-- **Zero Inbound Ingress**: Worker nodes communicate via long-lived, outbound-only HTTP/2 gRPC streaming connections, traversing residential Carrier-Grade NAT (CGNAT) and strict campus firewalls without VPNs or port forwarding.
-- **Embedded Consensus**: High availability without external dependencies (no etcd, Consul, or ZooKeeper) via a native, pure-Java 3-replica Raft implementation with Figure-8 commit safety and CRC32 durable write-ahead logging.
-- **Pre-Failure Proactive Migration**: Eliminates reactive heartbeat timeouts by evaluating real-time node telemetry trends (battery degradation under DC load, strictly rising RTT latency, memory saturation) to migrate in-flight tasks before nodes disconnect.
-- **Heterogeneous Workload Apportionment**: Dynamically weights compute slices using the Hamilton-Hare largest-remainder method, ensuring optimal distribution across disparate hardware with zero integer rounding drift.
+Conventional datacenter orchestrators assume flat routable networks with open worker ports and rely on passive timeout windows (40s–340s in Kubernetes defaults) before rescuing work from a failing node. Next-Gen Control Plane rethinks all three constraints:
 
----
-
-## 🚀 Core Technical Pillars
-
-```
-┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                                   CORE TECHNICAL PILLARS                                        │
-├──────────────────────────────┬──────────────────────────────┬───────────────────────────────────┤
-│ 1. Zero-Trust NAT Traversal  │ 2. Embedded Raft Consensus   │ 3. Sub-Second Proactive Migration │
-│ • Outbound-only gRPC streams │ • 3-replica pure Java Raft   │ • Rising-edge failure prediction  │
-│ • TLS 1.3 / EC P-256 PKI     │ • Figure-8 commit safety     │ • ~1.65 ms measured MTTR recovery │
-│ • Zero open inbound ports    │ • Durable CRC32 log.wal      │ • Atomic server fencing tokens    │
-├──────────────────────────────┼──────────────────────────────┼───────────────────────────────────┤
-│ 4. Capacity Apportionment    │ 5. Dual-Layer Risk Engine    │ 6. Dual Operator Control Plane    │
-│ • Largest-remainder method   │ • Kernel heuristics fallback │ • Spring Boot 3 REST & WebSockets │
-│ • Live CPU/RAM headroom      │ • XGBoost ML failure model   │ • Next.js 16 + React 19 Dashboard │
-│ • Zero rounding drift slices │ • PyTorch LSTM load forecast │ • Native JavaFX 21 Desktop GUI    │
-└──────────────────────────────┴──────────────────────────────┴───────────────────────────────────┘
-```
-
-### 1. Zero-Trust NAT Traversal & Ingress Security
-- **Outbound Streaming Transport**: Edge worker nodes initiate persistent outbound gRPC client connections to the Control Plane. The connection remains open for bidirectional RPCs, task dispatch, and telemetry streaming.
-- **Cryptographic Trust Model**: An embedded Elliptic Curve (EC P-256) Certificate Authority issues X.509 client certificates via single-use 256-bit enrollment tokens. Mutual TLS (mTLS) secures every RPC.
-- **Zero Firewall Ingress**: Worker machines require zero open inbound ports, operating seamlessly behind symmetric NAT and corporate proxies.
-
-### 2. High-Availability Embedded Raft Consensus
-- **Zero-Dependency High Availability**: Replaces external stores like etcd with an in-memory, embedded 3-replica Raft state machine (`com.nextgen.controlplane.raft`).
-- **Figure-8 Commit Safety**: Strictly implements Raft's Figure-8 invariant, preventing uncommitted log entries from prior terms from being committed by replica counting alone.
-- **Crash-Durable WAL**: Every term transition, candidate vote, and log entry is written to a durable `log.wal` with binary CRC32 checksums for guaranteed crash-recovery consistency.
-
-### 3. Predictive Fault Tolerance & Sub-Second Proactive Migration
-- **Pre-Failure Rescheduling**: While traditional orchestrators wait 40–340 seconds for heartbeat failure timeouts, the `RiskMonitor` sweeps node telemetry every 5 seconds. When degradation is detected, the `ProactiveMigrator` redispatches active tasks in **~1.65 ms**.
-- **Atomic Fencing Tokens**: Every reassigned task is tagged with an authenticated server-side fencing token. Stale results submitted by degraded or zombie nodes are atomically dropped.
-
-### 4. Dynamic Heterogeneous Capacity Apportionment
-- **Hardware-Aware Scoring**: Computes dynamic node capacity based on physical hardware, real-time headroom, and risk:
-  $$\text{Capacity} = (\text{Cores} \times 1.0 + \text{RAM}_{\text{GB}} \times 0.25) \times \text{Headroom} \times (1.0 - \text{RiskPenalty})$$
-- **Largest-Remainder Partitioning**: Allocates sub-task integer bounds using the Hamilton-Hare method, eliminating quota drift across distributed nodes.
-
-### 5. Dual-Layer Predictive Risk Engine with Circuit Breaker
-- **Layer 1 (Deterministic Heuristics)**: Zero-dependency evaluation of low battery (<15%), 5-sample strictly increasing RTT, and monotonic memory pressure ($\ge 90\%$).
-- **Layer 2 (Machine Learning)**: Opt-in Python gRPC microservice serving an XGBoost Booster trained on 14 engineered features alongside a PyTorch LSTM 5-minute sequential load forecaster.
-- **Deterministic Circuit Breaker**: If the ML service experiences network jitter or timeouts, the control plane degrades to Layer 1 heuristics instantaneously with zero dropped tasks.
+- **Outbound-Only Zero-Ingress Networking:** Every worker (`ROLE=agent`) opens long-lived HTTP/2 gRPC streams **outbound** to port `50051`. Workers never bind listening ports, operating across residential CGNAT and strict corporate firewalls without VPNs or port forwarding.
+- **Zero-Dependency Embedded Consensus:** Opt-in 3-replica pure-Java Raft consensus (`RAFT_ENABLED=true`) with Figure-8 prior-term commit safety, fsynced vote persistence (`state.meta`), and CRC32-checksummed write-ahead logs (`log.wal`).
+- **Dual-Layer Predictive Failover & Fencing:** `RiskMonitor` sweeps node telemetry every **4 seconds**. Layer 1 deterministic Java heuristics fire immediately on hardware degradation signals; optional Layer 2 ML (`XGBoost` + `PyTorch LSTM` via gRPC `:50052`) adds learned risk prediction with a synchronous **500 ms circuit breaker** back to Layer 1. Server-side stream fencing drops delayed stale reports from migrated nodes (`controlplane_stale_task_reports_total`).
+- **Capacity-Weighted Job Splitting:** Distributes parallel numeric ranges proportionally using live CPU/RAM headroom and failure risk scores via the **Hamilton-Hare largest-remainder method**—zero rounding drift and automatic rebalancing across back-to-back submissions.
+- **Distributed Multi-Node Docker Execution:** The `nx` CLI (`cli/`) ships local source build contexts with end-to-end SHA-256 verification and links cross-node containers through `PortRelayManager` L4 accept-time load-balanced tunnels.
 
 ---
 
 ## 🏗️ System Architecture
 
+<p align="center">
+  <img src="docs/assets/architecture-3d-stack.svg" alt="Next-Gen Control Plane 5-Layer 3D System Architecture" width="100%"/>
+</p>
+
+```mermaid
+flowchart TB
+    subgraph Operators["Operator Interfaces"]
+        WebUI["Next.js 16.5 Web Dashboard (:3000)"]
+        DesktopUI["JavaFX 21 Desktop App (WebView + LocalUiServer SSE)"]
+        NxCLI["nx CLI (up / ps / update / rollback / cloud)"]
+    end
+
+    subgraph ControlPlane["Control Plane Server (ROLE=server)"]
+        direction LR
+        API["Spring Boot 3.5.16 REST (:8080)<br/>Legacy Node API (:8085) · Prom (:9090)"]
+        Security["Zero-Trust Security Chain<br/>TLS 1.3 · RateLimit · PeerID · Per-RPC Denylist"]
+        Scheduler["RoundRobinScheduler · HeuristicNodeCapacityScorer<br/>RiskMonitor (4s) · HeartbeatMonitor (6s/3s)"]
+        Migrator["ProactiveMigrator + Server Fencing<br/>PortRelayManager · BuildContextStore (SHA-256)"]
+    end
+
+    subgraph StateML["Consensus, Persistence & ML"]
+        Raft["3-Replica Embedded Raft (RAFT_ENABLED=true)<br/>Figure-8 Commit Safety · state.meta · CRC32 log.wal"]
+        Predictor["Python Predictor gRPC (:50052 · 500ms CB)<br/>XGBoost (14 Features) + PyTorch LSTM + AutoRetrain"]
+        DB["H2 In-Memory (Dev) / PostgreSQL 16 + Flyway"]
+    end
+
+    subgraph Edge["Zero-Ingress Edge Workers (ROLE=agent · Outbound HTTP/2 Only)"]
+        W1["Home Laptop (CGNAT)<br/>OSHI CPU/RAM/Battery · 0 Inbound Ports"]
+        W2["Campus Workstation (Firewall)<br/>Prime & Docker Compose Executor · 0 Inbound Ports"]
+        WN["Cloud / Virtual Worker<br/>EC P-256 mTLS Client Cert · 0 Inbound Ports"]
+    end
+
+    WebUI -- "HTTP REST Polling" --> API
+    DesktopUI -- "gRPC / Redirects" --> Security
+    NxCLI -- "gRPC UploadBuildContext / SubmitJob" --> Security
+    Security --> Scheduler --> Migrator
+    ControlPlane <--> Raft
+    Scheduler -- "gRPC :50052 (500ms deadline)" --> Predictor
+    API --> DB
+    W1 -- "Outbound mTLS (:50051)<br/>Heartbeat / TaskChannel / TunnelPort" --> Security
+    W2 -- "Outbound mTLS (:50051)" --> Security
+    WN -- "Outbound mTLS (:50051)" --> Security
 ```
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                              OPERATOR CONTROL INTERFACES                               │
-│                                                                                        │
-│   ┌─────────────────────────────────────┐      ┌────────────────────────────────────┐  │
-│   │ Next.js 16 Web Dashboard (:3000)    │      │ JavaFX 21 Native Desktop UI        │  │
-│   │ React 19 • Tailwind v4 • WebSocket  │      │ WebView • SSE Proxy • Glyph Canvas │  │
-│   └──────────────────┬──────────────────┘      └─────────────────┬──────────────────┘  │
-└──────────────────────┼───────────────────────────────────────────┼─────────────────────┘
-                       │ HTTP / REST / WebSocket                   │ Local Proxy / gRPC
-                       ▼                                           ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                            CONTROL PLANE CORE (Spring Boot 3)                          │
-│                                                                                        │
-│   ┌────────────────────────────────────────────────────────────────────────────────┐   │
-│   │ Ports: 50051 (gRPC) • 8080 (REST/WS) • 8085 (Node API) • 9090 (Metrics)        │   │
-│   └──────────────────────────────────────┬─────────────────────────────────────────┘   │
-│                                          │                                             │
-│   ┌────────────────────┬─────────────────┴───┬──────────────────┬──────────────────┐   │
-│   │ Embedded Raft      │ Proactive Migrator  │ Task Registry    │ EC P-256 PKI     │   │
-│   │ 3-Replica Consensus│ ~1.65ms MTTR Engine │ Atomic Fencing   │ Certificate Auth │   │
-│   └─────────┬──────────┴─────────┬───────────┴────────┬─────────┴────────┬─────────┘   │
-│             │                    │                    │                  │             │
-│   ┌─────────▼──────────┐ ┌───────▼───────────┐ ┌──────▼────────┐ ┌───────▼─────────┐   │
-│   │ PostgreSQL 16      │ │ Capacity Scorer   │ │ Alerting       │ │ Python Predictor│   │
-│   │ Flyway Migrations  │ │ Largest Remainder │ │ Webhook/Email  │ │ XGBoost + LSTM  │   │
-│   └────────────────────┘ └───────────────────┘ └───────────────┘ └─────────────────┘   │
-└──────────────────────────────────────────▲─────────────────────────────────────────────┘
-                                           │
-                    TLS 1.3 Outbound-Only gRPC Streams (Port 50051)
-                  (Zero Inbound Firewall Ports Required on Workers)
-                                           │
-         ┌─────────────────────────────────┼─────────────────────────────────┐
-         │                                 │                                 │
-┌────────┴──────────────┐       ┌──────────┴─────────────┐       ┌───────────┴────────────┐
-│ Physical Laptop #1    │       │ Physical Laptop #2     │       │ Remote Cloud Worker    │
-│ Residential CGNAT     │       │ Campus Wi-Fi Firewall  │       │ Docker Container       │
-│ Battery / RTT Telemetry│      │ Battery / RTT Telemetry│       │ Headless NodeAgent     │
-└───────────────────────┘       └────────────────────────┘       └────────────────────────┘
-```
+
+### Core Technical Pillars
+
+| Pillar | Implementation | Key Property | Reference |
+|---|---|---|---|
+| **1. Zero-Trust NAT Traversal** | Outbound gRPC HTTP/2 streams, keepalive (`30s`/`10s`) + jittered exponential `BackoffPolicy` (`1s–30s`) | **Zero open worker ports**; survives IP changes and CGNAT | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| **2. Cryptographic PKI & mTLS** | Embedded EC P-256 CA, single-use 256-bit SHA-256 enrollment tokens, CSR subject overwrite, per-RPC serial denylist | Revocation kills **already-open streams** on next RPC | [SECURITY.md](SECURITY.md) |
+| **3. Embedded Raft Consensus** | Hand-rolled 3-replica Raft with `ApplyClock` determinism, fsynced votes, Figure-8 check, `QueuedTaskReconciler` | **0 split-brain**, **916.1 ms** mean chaos failover | [ARCHITECTURE.md](ARCHITECTURE.md#consensus--replication) |
+| **4. 4s Proactive Failover** | Rising-edge `RiskMonitor` (`4_000 ms`) + `ProactiveMigrator` + atomic server fencing | **83.9× faster** end-to-end MTTR than Kubernetes defaults | [ALGORITHMS.md](ALGORITHMS.md#4-proactive-migration-the-projects-core-differentiator) |
+| **5. Capacity Apportionment** | `(Cores×1.0 + RAM_GB×0.25) × headroom × riskFactor` with Hamilton-Hare largest-remainder | Exact integer boundary sum, non-zero floors for stale telemetry | [ALGORITHMS.md](ALGORITHMS.md#2-heuristic-capacity-aware-job-splitting) |
+| **6. Multi-Node Docker Relay** | `UploadBuildContext` SHA-256 tarball shipping + L4 accept-time round-robin `TunnelPort` relay | Cross-node `depends_on` services without worker ingress | [ARCHITECTURE.md](ARCHITECTURE.md#distributed-container-execution) |
 
 ---
 
 ## ⚡ Quick Start
 
-Next-Gen Control Plane supports multiple execution topologies. For comprehensive deployment documentation across single laptop, local hotspot, WAN, desktop UI, and virtual Docker networks, see **[DEPLOYMENT.md](DEPLOYMENT.md)**.
+> [!TIP]
+> See **[DEPLOYMENT.md](DEPLOYMENT.md)** for full step-by-step instructions across all **5 supported topologies**: Single Laptop, Wi-Fi/Hotspot LAN, WAN over CGNAT, Desktop UI, and Multi-Container Docker/Raft stacks.
 
-### Path A: One-Command Full Stack (Docker Compose)
-Runs the complete production topology: PostgreSQL 16, Spring Boot Control Plane, Next.js 16 Web Dashboard, and Prometheus:
+### Option A — Full Enterprise Stack (Docker Compose)
+Launches PostgreSQL 16 (with Flyway migrations), Spring Boot 3.5.16 + gRPC Control Plane, Next.js 16.5.1 Web Dashboard, and Prometheus:
+
 ```bash
 docker compose -f docker-compose.full-stack.yml up -d --build
 ```
-- **Web Dashboard**: [`http://localhost:3000`](http://localhost:3000)
-- **Spring REST API**: [`http://localhost:8080/api/nodes`](http://localhost:8080/api/nodes)
-- **gRPC Server**: `localhost:50051`
 
-### Path B: Standalone Java Build & Launch
-```bash
-# Working Directory: Repository root (next-gen-control-plane)
+- **Next.js Web Dashboard:** [`http://localhost:3000`](http://localhost:3000)
+- **Spring REST API:** [`http://localhost:8080/api/nodes`](http://localhost:8080/api/nodes)
+- **Legacy Node JSON Endpoint:** [`http://localhost:8085/api/nodes`](http://localhost:8085/api/nodes)
+- **Control Plane gRPC & Metrics:** `localhost:50051` · [`http://localhost:9091/metrics`](http://localhost:9091/metrics) (`9090` in standard compose / local JAR)
 
-# 1. Build the multi-module project
+### Option B — Local Fat JAR (Server + Worker on Laptop)
+
+```powershell
+# 1. Build all modules (requires JDK 21 & Maven 3.9+)
 mvn clean install -DskipTests
 
-# 2. Start the Control Plane Server (Fat JAR)
-java -DROLE=server -DTLS_ENABLED=false -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar
-# Open Web Dashboard: http://localhost:8080/ (or http://<server-ip>:8080/ on another laptop)
+# 2. Terminal 1 — Start Control Plane Server (dev H2 DB, plaintext mTLS audit mode)
+$env:ROLE = "server"; $env:TLS_ENABLED = "false"; $env:SPRING_PROFILES_ACTIVE = "dev"
+java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar
 
-# 3. Start a Worker Node Agent (in a separate terminal)
-java -DROLE=agent -DCONTROL_PLANE_HOST=localhost -DTLS_ENABLED=false -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar
+# 3. Terminal 2 — Connect Worker Node (no open ports required on worker)
+$env:ROLE = "agent"; $env:CONTROL_PLANE_HOST = "localhost"; $env:TLS_ENABLED = "false"
+java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar
 ```
 
-### Path C: Launch the Cross-Platform Desktop UI
+### Option C — Native JavaFX Desktop App & `nx` CLI
+
 ```bash
+# Launch Desktop App (hosted HTML/CSS/JS inside JavaFX WebView + LocalUiServer SSE)
 mvn -pl desktop-ui javafx:run
+
+# Submit a distributed Docker Compose project across idle Docker-capable workers
+java -jar cli/target/nextgen-cli-1.0-SNAPSHOT.jar up examples/hello-cluster/docker-compose.yml \
+  --project demo --control-plane localhost:50051
 ```
 
 ---
 
-## 💻 Technology Stack
+## 💻 Verified Technology Stack
 
-| Layer | Technologies & Frameworks | Description |
+| Layer | Verified Versions | Purpose |
 |---|---|---|
-| **Backend & Core Engine** | Java 21 LTS, Spring Boot 3.3.x, gRPC 1.83, Protocol Buffers v3.25 | Reactive control plane, gRPC streaming, REST API, WebSocket event broker |
-| **Consensus & Clustering** | Custom Java Raft Engine, CRC32 WAL, Figure-8 Commit Safety | Embedded 3-replica state machine, zero external coordination dependencies |
-| **Web Dashboard** | Next.js 16.4, React 19.3, TypeScript 5.0, Tailwind CSS v4 | High-performance operator dashboard, real-time telemetry, procedural Glyph visualizer |
-| **Desktop Application** | JavaFX 21, JavaFX WebView, Local Embedded HTTP Server | Cross-platform operator control panel, 3D cluster visualizer, Server-Sent Events |
-| **Predictive Intelligence** | Python 3.11+, XGBoost 3.4, PyTorch, NumPy | 14-feature failure risk classifier, LSTM sequential load forecasting |
-| **Persistence & Database** | PostgreSQL 16 Alpine, Flyway Database Migrations | Relational storage for nodes, audit logs, and distributed job records |
-| **Security & PKI** | BouncyCastle, TLS 1.3, EC P-256, mTLS, Enrollment Tokens | In-memory Certificate Authority, token-based node enrollment, zero-trust auth |
-| **Observability & Metrics** | Prometheus v2.54, Micrometer, Custom Exporters | End-to-end telemetry scraping, cluster health indicators, SLA tracking |
-| **Build & Quality Tooling** | Apache Maven 3.9, JUnit 5, Mockito, Awaitility, JaCoCo (>80%) | Rigorous test verification suite with 880+ automated unit & integration tests |
+| **Core Control Plane & Agent** | Java 21 LTS, Spring Boot `3.5.16`, Tomcat `10.1.63`, Jackson `2.23.0`, gRPC `1.83.1`, Protobuf `3.25.8` | Multi-protocol gRPC/HTTP2 engine, REST API, Flyway persistence |
+| **Database & Migrations** | PostgreSQL `16` (`postgresql` JDBC `42.7.15`), H2 `2.3.232`, Flyway `10.20.1`, HikariCP | Schema migrations, node/job/audit persistence |
+| **Embedded Consensus** | Custom Java Raft (`com.nextgen.controlplane.raft`) | 3-replica quorum, Figure-8 commit safety, CRC32 `log.wal`, `state.meta` fsync |
+| **Web Operator Dashboard** | Next.js `16.5.1`, React `19.3.0`, TypeScript `5`, Tailwind CSS `v4`, Recharts `3.10.1`, Zustand `5` | Browser cluster dashboard, audit log view, job/node monitoring |
+| **Desktop Operator App & CLI** | JavaFX `21.0.2`, `LocalUiServer` (HTTP/SSE), Angus Mail `2.0.5`, Picocli/SnakeYAML `2.2` | Native GUI, local `PBKDF2` accounts, `nx` CLI orchestrator |
+| **ML Predictor Sidecar** | Python 3.11+, `grpcio 1.68.0`, `xgboost 3.2.0`, `torch 2.13.0`, `numpy 2.1.3`, `pandas 3.0.5` | 14-feature XGBoost risk classifier, PyTorch LSTM load forecaster, `AutoRetrainer` |
+| **PKI & Cryptography** | BouncyCastle `1.85`, JDK TLS 1.3 (`EC secp256r1`), `AES/GCM/NoPadding` (`256-bit`), `PBKDF2WithHmacSHA256` | Zero-TOFU mTLS CA, live serial denylist, encrypted `SecretStore` |
+| **Observability & Quality** | OSHI `6.6.5`, Prometheus `prometheus_client 0.21.0` / `v2.54.x`, JUnit 5, JaCoCo `0.8.15` | Real OS telemetry (`cpu_available=false` on gaps), coverage enforcement (`55%`/`30%`) |
 
 ---
 
-## 🧠 Core Algorithms
+## 📊 Chaos Benchmarks & Validation Summary
 
-The control plane implements 10 specialized algorithms designed for decentralized, heterogeneous environments. For mathematical derivations and proofs, see **[ALGORITHMS.md](ALGORITHMS.md)**.
+All scripts and JSON outputs live under [`benchmarks/`](benchmarks/) and [`benchmarks/results/`](benchmarks/results/). To preserve scientific accuracy (per IEEE Reviewer #1 and #10 revisions in [`docs/MEASUREMENT_NOTES.md`](docs/MEASUREMENT_NOTES.md)), end-to-end simulation latencies, CPU-bound in-process pipeline latencies, single live experiments, and held-out vs example-level ML metrics are reported separately:
 
-1. **Round-Robin Node Rotation**: Binary search cursor rotation over sorted node identities, eliminating modulo bias and starvation.
-2. **Hamilton-Hare Largest-Remainder Partitioning**: Slices integer job ranges proportionally by node capacity with zero rounding drift.
-3. **Deterministic Heuristic Risk Scoring**: Multi-signal evaluator monitoring low battery on DC, monotonic memory saturation, and RTT spikes.
-4. **Proactive Pre-Failure Migration**: Sub-second task migration triggered during pre-failure degradation windows.
-5. **XGBoost 14-Feature Risk Classification**: Gradient-boosted decision trees trained on cluster telemetry.
-6. **LSTM Sequential Load Forecasting**: Single-layer recurrent neural network predicting 5-minute forward CPU/RAM load.
-7. **Raft Leader Election with Randomized Backoff**: Non-blocking consensus election preventing split-vote deadlocks.
-8. **Figure-8 Prior-Term Commit Safety**: Restricts log commits to the current term, preventing log divergence.
-9. **Least-Squares RTT Drift Slope**: Regression slope over sliding ping windows detecting network link degradation.
-10. **Dual-Layer Circuit Breaker**: Sub-millisecond failover from remote ML scoring to local kernel heuristics.
+<p align="center">
+  <img src="docs/assets/benchmarks-3d-results.svg" alt="Next-Gen Control Plane Empirical Benchmark Results" width="100%"/>
+</p>
 
----
-
-## 📊 Chaos Engineering & Benchmarks
-
-The project includes an empirical chaos engineering harness verifying all performance claims with zero simulated data. For comprehensive methodology, confidence intervals, and reproduction commands, see **[BENCHMARKS.md](BENCHMARKS.md)**.
+| Evaluation Suite | Key Verified Metric | Comparison / Scope | Script & Report |
+|---|---|---|---|
+| **End-to-End Baseline Comparison** | **4,058.79 ms** mean MTTR · **89.33%** task completion | **83.9× faster** than K8s (`340,719.7 ms`), **51.8×** Mesos, **36.7×** Naive across `600` events | [`comparison_benchmark.py`](benchmarks/comparison_benchmark.py) |
+| **CPU-Bound Risk Pipeline MTTR** | **1.6577 ms** mean (`1.5193 ms` median, `2.2124 ms` P95) | 30 synthetic trials (excludes live network RTT; **single live loopback test measured ~14 ms**) | [`mttr_benchmark.py`](benchmarks/mttr_benchmark.py) |
+| **Raft Partition Chaos Suite** | **25 / 25** experiments passed · **0 split-brain** | Mean leader failover **916.10 ms** (`p95: 994.78 ms`) across Figure-8 & split-vote partitions | [`raft_partition_benchmark.py`](benchmarks/raft_partition_benchmark.py) |
+| **Scalability & Stress Suite** | **4.43 µs → 16.39 µs** scheduling latency (`5 → 50` nodes) | `0.8013` Jain index at `100` concurrent tasks; **100%** migrated (`0` lost) across `k=1..10` cascades | [`scalability_benchmark.py`](benchmarks/scalability_benchmark.py) |
+| **Risk Classification (XGBoost)** | Alibaba PAI (**300k rows**): **0.6632 ROC-AUC** (held-out) | `61.77%` acc on 329 held-out machines (`73.40%` checked-in `n=35k` example val acc); synthetic physical set achieves `1.0` | [`benchmark_alibaba_trace.py`](python-predictor/benchmark_alibaba_trace.py) |
+| **LSTM 5-Min Load Forecast** | **3.942%** CPU RMSE · **1.857%** RAM RMSE | **-47.8%** CPU & **-27.8%** RAM RMSE vs naive persistence (`7.554%` / `2.571%`) | [`load_forecast_benchmark.py`](benchmarks/load_forecast_benchmark.py) |
 
 ```bash
-# Execute master chaos benchmark suite
+# Reproduce all 6 benchmark suites and regenerate JSON reports
 python benchmarks/run_chaos_benchmarks.py
 ```
 
-### Empirical Summary Table
-- **Mean MTTR (Proactive Migration)**: **1.65 ms** (30 independent trials; P95: 2.25 ms).
-- **Speedup vs Kubernetes Default Eviction**: **~200,000× faster** (1.65 ms vs 340,000 ms).
-- **Raft Leader Election Failover**: **916.1 ms** (25 chaos partition experiments; 0 split-brain incidents).
-- **Host Failure Classifier ROC-AUC**: **0.912–1.000** on physical host degradation telemetry.
-- **Alibaba PAI Cluster Trace ROC-AUC**: **0.663** across 300,000 real cluster trace records.
-- **LSTM Load Forecasting Error**: **3.94% CPU RMSE** (47.8% relative error reduction vs baseline).
+---
+
+## ⚙️ Configuration Reference
+
+<details>
+<summary><b>Click to expand complete Environment Variable Tables (Server, Agent, Security, Raft, ML & Alerting)</b></summary>
+
+### Core Runtime & Networking
+
+| Variable | Default | Component | Description |
+|---|---|---|---|
+| `ROLE` | `server` | `Main` | `server`, `agent`, or `pki-init` (one-shot shared CA bootstrap for Raft) |
+| `GRPC_PORT` / `SERVER_PORT` | `50051` / `8080` | Server | Inbound HTTP/2 gRPC port (`50051`) & Spring Boot REST/UI/WS port (`8080`) |
+| `DASHBOARD_PORT` | `8085` | Server | Legacy lightweight JSON `/api/nodes` + 302 redirect port |
+| `METRICS_PORT` / `NODE_METRICS_PORT` | `9090` / `9091` | Both | Prometheus scrape endpoint HTTP ports |
+| `CONTROL_PLANE_HOST` / `CONTROL_PLANE_PORT` | `localhost` / `50051` | Agent | Target Control Plane address to dial out to |
+| `CONTROL_PLANE_ENDPOINTS` | *none* | Client / Agent | Comma-separated Raft replica candidates (`host1:50051,host2:50051`) |
+| `GRPC_KEEPALIVE_TIME_MS` | `30000` | Both | HTTP/2 ping cadence over idle NAT connections |
+| `GRPC_KEEPALIVE_TIMEOUT_MS` | `10000` | Both | Keepalive ACK deadline |
+| `GRPC_PERMIT_KEEPALIVE_TIME_MS` | `20000` | Server | Minimum keepalive ping interval permitted before `GOAWAY` |
+| `GRPC_MAX_CONNECTION_IDLE_MS` | `300000` | Server | Idle TCP transport recycle timeout |
+
+### Zero-Trust TLS, Enrollment & Rate Limiting
+
+| Variable | Default | Component | Description |
+|---|---|---|---|
+| `TLS_ENABLED` | `false` | Both | Enables TLS 1.3 mTLS enforcement; when `false`, logs permissive `controlplane_mtls_would_deny_total` |
+| `TLS_SAN_HOSTS` | `localhost,127.0.0.1` | Server | SAN DNS names/IPs embedded into the generated server certificate |
+| `TLS_SSL_PROVIDER` | `JDK` | Server | TLS engine (`JDK` default; `OPENSSL` opt-in if platform verified) |
+| `ENROLLMENT_ENABLED` | `true` | Server | Allows anonymous `NodeEnrollment/Enroll`; set `false` after fleet provisioning |
+| `ENROLLMENT_TOKENS` | *none* | Server | Comma-separated authorized `nodeId`s; server mints and logs a single-use 256-bit secret per ID at boot |
+| `NEXTGEN_ENROLLMENT_TOKEN` | *none* | Agent | Single-use server-printed secret sent via `x-nextgen-enrollment-token` metadata header |
+| `ENROLLMENT_TOKEN_TTL_MINUTES` | `60` | Server | Token expiration window |
+| `NEXTGEN_PKI_DIR` | `~/.nextgen/pki` | Server / CLI | Server storage directory for `ca.crt`, `ca.key`, server keys, `serial.txt`, `revoked.txt` |
+| `NEXTGEN_AGENT_PKI_DIR` | `~/.nextgen/agent` | Agent | Worker storage directory for `node.key`, `node.crt`, and trusted `ca.crt` |
+| `NEXTGEN_CLI_DIR` | `~/.nextgen/cli` | `nx` CLI | Operator CLI credential directory (`nx enrol`) |
+| `NEXTGEN_CA_CERT` | *auto* | Agent | Path to public out-of-band `ca.crt` (anti-TOFU) |
+| `CERT_RENEW_WINDOW_MINUTES` | `10080` (7d) | Agent | Remaining TTL threshold triggering background `RenewCertificate` |
+| `CERT_RENEWAL_CHECK_INTERVAL_MS` | `3600000` | Agent | Background certificate expiry check interval |
+| `SECURITY_ENFORCE_ADMISSION` | `false` | Server | Quarantines unknown non-loopback nodes into `PENDING_APPROVAL` |
+| `ENROLL_RATE_PER_IP_BURST` / `REFILL` | `5` / `1` | Server | Per-IPv4 / IPv6 `/64` prefix token bucket per `ENROLL_RATE_PERIOD_SECONDS` (`60`) |
+| `ENROLL_RATE_GLOBAL_BURST` / `REFILL` | `50` / `10` | Server | Global cluster enrollment bucket (`ENROLL_RATE_MAX_KEYS=10000`) |
+
+### Consensus, ML Risk, Storage & Alerting
+
+| Variable | Default | Component | Description |
+|---|---|---|---|
+| `RAFT_ENABLED` | `false` | Server | Activates embedded 3-replica Raft quorum (`RAFT_NODE_ID`, `RAFT_PEERS`, `RAFT_DIR`) |
+| `ML_RISK_SCORER_ENABLED` | `false` | Server | Enables synchronous 500 ms gRPC calls to `PREDICTOR_HOST:PREDICTOR_PORT` (`:50052`) |
+| `RISK_SNAPSHOT_LOGGING_ENABLED` | `false` | Server | Records periodic labeled telemetry rows to `risk_snapshots.jsonl` |
+| `AUTO_RETRAIN_ENABLED` | `false` | Predictor | Background regression-checked XGBoost retraining loop |
+| `NEXTGEN_DATA_DIR` | `~/.nextgen/data` | Server | Stores `build-contexts/`, encrypted `SecretStore` keys, and JSONL logs |
+| `BUILD_CONTEXT_TTL_MINUTES` | `1440` (24h) | Server | Staged uploaded tarball eviction TTL |
+| `RELAY_PORT_RANGE_START` / `_END` | Port Pool | Server | Host TCP range allocated by `PortRelayManager` (`RELAY_ADVERTISED_HOST`) |
+| `LOCAL_DOCKER_EXEC_ENABLED` | `false` | Server | Enables host-local `LocalDockerExecution` (`nx cloud up`) when Docker daemon responds |
+| `SPRING_DATASOURCE_URL` | H2 in-memory | Server | JDBC URL (`jdbc:postgresql://db:5432/nextgen` for PostgreSQL + Flyway) |
+| `ALERT_EMAIL_SMTP_HOST` / `ALERT_EMAIL_TO` | *none* | Server | Enables SMTP failure/risk alerts (`ALERT_EMAIL_SMTP_PORT`, `ALERT_EMAIL_USE_TLS`, etc.) |
+| `ALERT_DESKTOP_NOTIFICATIONS_ENABLED` | `false` | Server | Enables native OS tray alerts when a display is present |
+
+</details>
 
 ---
 
 ## 📁 Repository Structure
 
-```
+```text
 next-gen-control-plane/
-├── benchmarks/               # Reproducible chaos engineering benchmark suite
-│   ├── mttr_benchmark.py     # 30-trial MTTR proactive migration benchmark
+├── benchmarks/                     # Reproducible chaos, MTTR, scalability & ML benchmark suite + results JSONs
+│   ├── mttr_benchmark.py           # 30-trial proactive MTTR CPU pipeline benchmark
 │   ├── raft_partition_benchmark.py # 25-experiment Raft partition chaos harness
-│   ├── risk_classification_benchmark.py # ROC-AUC evaluation suite
-│   ├── load_forecast_benchmark.py # RMSE sequence forecasting benchmark
-│   └── run_chaos_benchmarks.py # Master benchmark orchestrator
-├── cli/                      # 'nx' command-line interface for cluster job management
-├── datasets/                 # Real Alibaba PAI and Google cluster trace datasets
-├── deploy/                   # Prometheus scraping configurations
-├── desktop-ui/               # JavaFX 21 WebView native desktop operator application
-├── docs/                     # Architectural presentations, interview guides, and roadmaps
-├── java-control-plane/       # Spring Boot 3, Raft consensus, gRPC, and core control plane
-│   └── src/main/java/com/nextgen/
-│       ├── agent/            # NodeAgent client, power/battery and system metrics sensors
-│       ├── controlplane/     # Central server, scheduler, task coordinator, database
-│       │   ├── api/          # Spring REST controllers (Node, Job, Task, Audit, Topology)
-│       │   ├── capacity/     # Hamilton-Hare capacity scoring & apportionment
-│       │   ├── raft/         # Figure-8 Raft consensus state machine & durable WAL
-│       │   ├── risk/         # Dual-layer risk scoring engine & circuit breaker
-│       │   └── task/         # ProactiveMigrator, TaskRegistry, atomic fencing
-│       └── security/         # In-memory EC P-256 PKI, Certificate Authority, mTLS
-├── proto/                    # Protocol Buffer service and message definitions
-├── python-predictor/         # XGBoost failure risk classifier & PyTorch LSTM forecaster
-├── scripts/                  # End-to-end integration tests & cluster automation
-├── web-ui/                   # Next.js 16 + React 19 real-time web dashboard
-├── docker-compose.yml        # Single-node server compose stack
-├── docker-compose.raft.yml   # 3-replica Raft high-availability cluster stack
-├── docker-compose.full-stack.yml # Enterprise PostgreSQL + Spring + Next.js stack
-├── DEPLOYMENT.md             # Complete 5-topology deployment guide
-├── BENCHMARKS.md             # Chaos engineering benchmarks & IEEE Section VI proofs
-├── ARCHITECTURE.md           # Deep distributed systems design documentation
-├── ALGORITHMS.md             # Algorithmic specifications and mathematical models
-├── DEVELOPMENT.md            # Developer onboarding, testing, and contribution setup
-└── pom.xml                   # Root Maven multi-module reactor POM
+│   ├── comparison_benchmark.py     # 600-event head-to-head comparison (NextGen vs K8s/Mesos/Naive)
+│   ├── scalability_benchmark.py    # 5->50 node cluster, 100 concurrent tasks, k=1..10 cascades, 6 net modes
+│   ├── risk_classification_benchmark.py & load_forecast_benchmark.py
+│   └── run_chaos_benchmarks.py     # Master runner writing benchmarks/results/*.json
+├── cli/                            # 'nx' CLI (distributed Docker Compose up/ps/down/update/rollback/cloud)
+├── deploy/                         # Prometheus scrape configuration
+├── desktop-ui/                     # JavaFX 21 WebView desktop operator app, LocalUiServer (SSE) & PBKDF2 accounts
+├── docs/
+│   ├── assets/                     # 3D isometric vector architecture, security, algorithm & benchmark diagrams
+│   └── MEASUREMENT_NOTES.md        # Dual-layer risk scorer architecture & single ~14 ms trial caveats
+├── examples/                       # Example multi-service Compose workloads (e.g., hello-cluster)
+├── java-control-plane/             # Core Spring Boot 3.5.16 + gRPC 1.83.1 server, NodeAgent, Raft & EC P-256 PKI
+├── proto/                          # Shared control_plane.proto service contracts
+├── python-predictor/               # gRPC :50052 ML microservice (XGBoost + PyTorch LSTM + AutoRetrainer)
+├── scripts/                        # e2e-test.py, integration-test.py, cluster helper scripts
+├── web-ui/                         # Next.js 16.5.1 + React 19.3 + Tailwind v4 web dashboard (0 audit vulns)
+├── docker-compose.yml              # Control Plane + Predictor + Prometheus stack
+├── docker-compose.raft.yml         # Opt-in 3-replica Raft HA cluster + pki-init stack
+├── docker-compose.full-stack.yml   # Enterprise PostgreSQL 16 + Spring Boot + Next.js Web UI + Prometheus stack
+└── pom.xml                         # Root multi-module Maven reactor (JaCoCo 0.8.15, dependency BOM pins)
 ```
 
 ---
 
 ## 📚 Documentation Hub
 
-- 🚀 **[DEPLOYMENT.md](DEPLOYMENT.md)** — Step-by-step instructions for all 5 deployment topologies (Single Laptop, Hotspot LAN, Internet/WAN CGNAT, Desktop UI, Docker Virtual Laptops).
-- 📊 **[BENCHMARKS.md](BENCHMARKS.md)** — Empirical chaos engineering methodology, Section VI IEEE proofs, MTTR tables, and reproduction commands.
-- 🏗️ **[ARCHITECTURE.md](ARCHITECTURE.md)** — In-depth architectural analysis of the outbound streaming transport, mTLS trust chain, and Raft replication boundaries.
-- 📐 **[ALGORITHMS.md](ALGORITHMS.md)** — Mathematical formulations, code pointers, and proofs for the 10 core algorithmic subsystems.
-- 🛠️ **[DEVELOPMENT.md](DEVELOPMENT.md)** — Developer onboarding, local toolchain configuration, build commands, and debugging tips.
-- 🤝 **[CONTRIBUTING.md](CONTRIBUTING.md)** — Code style, pull request guidelines, and community participation rules.
+| Document | Focus | Link |
+|---|---|---|
+| **Security Architecture & Advisories** | Zero-trust trust chain, PKI/CA, per-RPC revocation, rate limiting, `AES-GCM` / `PBKDF2`, Dependabot fixes | [SECURITY.md](SECURITY.md) |
+| **Deployment Topologies Guide** | Single Laptop, Wi-Fi/Hotspot LAN, WAN over CGNAT, Desktop UI, 3 Docker Compose topologies | [DEPLOYMENT.md](DEPLOYMENT.md) |
+| **System Architecture Deep Dive** | Outbound gRPC streams, keepalive pairs, Figure-8 Raft replication boundaries, `PortRelayManager`, alerting | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| **Algorithmic Specifications** | Binary-search RR, Hamilton-Hare splitting, 4s `RiskMonitor`, XGBoost/LSTM, Raft invariants, rolling updates | [ALGORITHMS.md](ALGORITHMS.md) |
+| **Benchmarks & Chaos Verification** | Complete statistical tables for all 6 benchmark suites and one-command reproduction | [BENCHMARKS.md](BENCHMARKS.md) |
+| **IEEE Reviewer Measurement Notes** | Layer 1 vs Layer 2 isolation, held-out vs example-split AUC reconciliation, single ~14 ms caveats | [docs/MEASUREMENT_NOTES.md](docs/MEASUREMENT_NOTES.md) |
+| **Developer Onboarding & CI** | Multi-module Maven builds, local multi-worker testing, `.github/workflows/ci.yml` breakdown, JaCoCo | [DEVELOPMENT.md](DEVELOPMENT.md) |
+| **Web Dashboard (`web-ui/`)** | Next.js 16.5.1 App Router pages, architecture, and containerized deployment | [web-ui/README.md](web-ui/README.md) |
+| **Contributing Guidelines** | Imperative commit convention (no Conventional Commits prefixes), PR checklist, code standards | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| **Release History** | Full engineering changelog across `[Unreleased]` and `[3.0.0]` / `[2.0.0]` / `[0.0.1]` | [CHANGELOG.md](CHANGELOG.md) |
 
 ---
 
-## 📜 License
+<div align="center">
 
-Next-Gen Control Plane is open-source software licensed under the **[MIT License](LICENSE)**.
+Open-source software licensed under the **[MIT License](LICENSE)** · Maintained by Team Next-Gen
+
+</div>

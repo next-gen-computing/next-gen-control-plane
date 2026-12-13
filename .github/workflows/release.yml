@@ -75,13 +75,13 @@ jobs:
         tags: |
           ${{ secrets.DOCKER_USERNAME }}/nextgen-predictor:${{ github.ref_name }}
           ${{ secrets.DOCKER_USERNAME }}/nextgen-predictor:latest
-    
-    - name: Build and push Dashboard
+
+    - name: Build and push Web UI
       uses: docker/build-push-action@v5
       with:
-        context: .
-        file: ./dashboard/Dockerfile
+        context: ./web-ui
+        file: ./web-ui/Dockerfile
         push: true
         tags: |
-          ${{ secrets.DOCKER_USERNAME }}/nextgen-dashboard:${{ github.ref_name }}
-          ${{ secrets.DOCKER_USERNAME }}/nextgen-dashboard:latest
+          ${{ secrets.DOCKER_USERNAME }}/nextgen-web-ui:${{ github.ref_name }}
+          ${{ secrets.DOCKER_USERNAME }}/nextgen-web-ui:latest

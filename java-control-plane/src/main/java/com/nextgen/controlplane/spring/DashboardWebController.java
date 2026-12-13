@@ -18,8 +18,8 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Controller dedicated to serving the single-page cluster dashboard and ambient visualizers.
- * Loads static/index.html and static/glyph-animals.html directly from classpath into memory at startup
- * and serves them on all corresponding web routes.
+ * Loads static/index.html and static/js/ambient-3d-animals.js directly from classpath into memory
+ * at startup and serves them on all corresponding web routes.
  *
  * <p>Serving directly as bytes bypasses Spring MVC view resolution and forward
  * mechanics, preventing circular view path loops (status 500 Whitelabel errors).

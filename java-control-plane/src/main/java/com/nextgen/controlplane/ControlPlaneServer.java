@@ -294,7 +294,7 @@ public class ControlPlaneServer {
         // there is zero behavior change for any existing deployment until an operator opts in.
         RiskScorer riskScorer = EnvConfig.booleanValue("ML_RISK_SCORER_ENABLED", false)
                 ? new MLRiskScorer(ruleBasedScorer,
-                        System.getenv().getOrDefault("PREDICTOR_HOST", "predictor"),
+                        EnvConfig.stringValue("PREDICTOR_HOST", "predictor"),
                         EnvConfig.intValue("PREDICTOR_PORT", 50052),
                         EnvConfig.longValue("ML_RISK_PREDICTOR_DEADLINE_MS", MLRiskScorer.DEFAULT_PREDICTOR_DEADLINE_MS),
                         EnvConfig.doubleValue("ML_RISK_AT_RISK_THRESHOLD", MLRiskScorer.DEFAULT_AT_RISK_THRESHOLD))
@@ -378,6 +378,9 @@ public class ControlPlaneServer {
             // is now a defense-in-depth refresh for the configured node ids, not the only mechanism
             // keeping a freshly-elected leader from being stuck with zero valid tokens.
             raft.node().onLeadershipChange(status -> {
+            if (!status.isLeader()) {
+                serviceImpl.closeLeaderLocalStreams(status);
+            }
                 if (status.isLeader()) {
                     becameLeaderAtMillis.set(System.currentTimeMillis());
                     mintConfiguredTokens(tokenStore);
@@ -408,7 +411,8 @@ public class ControlPlaneServer {
         // Started AFTER the gRPC server is up so node registrations can already arrive
         // while Spring's embedded Tomcat is still initializing.
         com.nextgen.controlplane.spring.RegistryBeans.setRegistries(
-                registry, taskRegistry, jobRegistry);
+                registry, taskRegistry, jobRegistry,
+                serviceImpl.jobCoordinator(), serviceImpl.taskDispatcher());
         com.nextgen.controlplane.spring.ControlPlaneSpringApp.startSpringContext(new String[0]);
 
         // Start LAN discovery beacon on UDP port 50055 for Google Quick Share / AirDrop nearby discovery

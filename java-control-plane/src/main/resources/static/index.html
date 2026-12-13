@@ -1376,7 +1376,7 @@
                 <strong style="color: var(--text); font-size: 14px;">No Worker Nodes Connected</strong><br>
                 <span style="font-size: 12px; color: var(--text-muted);">The cluster is currently idle. Connect worker laptops or run a local worker to begin distributed computing:</span><br>
                 <div style="margin-top: 12px;">
-                  <code style="display: inline-block; padding: 6px 14px; background: rgba(255,255,255,0.06); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; font-family: monospace; color: var(--cyan);">$env:ROLE="worker"; java -jar control-plane-1.0-SNAPSHOT-all.jar</code>
+                  <code style="display: inline-block; padding: 6px 14px; background: rgba(255,255,255,0.06); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; font-family: monospace; color: var(--cyan);">$env:ROLE="agent"; java -jar control-plane-1.0-SNAPSHOT-all.jar</code>
                 </div>
               </td>
             </tr>
@@ -1400,8 +1400,8 @@
           const isSimulatedDead = !!manualKilledNodes[n.nodeId];
           const isDead = isPhysicallyDead || isSimulatedDead;
           const isLoc = n.isLocal || n.ip === '127.0.0.1' || n.ip === 'localhost';
-          const ramGb = n.totalMemoryBytes ? (n.totalMemoryBytes / (1024**3)).toFixed(1) + ' GB' : '16 GB';
-          const cpuVal = n.cpuUsage != null ? n.cpuUsage.toFixed(1) + '%' : '12.0%';
+          const ramGb = n.totalMemoryBytes ? (n.totalMemoryBytes / (1024**3)).toFixed(1) + ' GB' : 'n/a';
+          const cpuVal = n.cpuUsage != null ? n.cpuUsage.toFixed(1) + '%' : 'n/a';
           const devIcon = (n.osName || '').toLowerCase().includes('mac') ? '💻 MacBook' : ((n.osName || '').toLowerCase().includes('linux') ? '🖥️ Linux Tower' : '💻 Windows PC');
           
           let actionButtonHtml = '';
@@ -2136,125 +2136,131 @@ if __name__ == '__main__':
 
           let allSuccessful = true;
           let aggregatedDuration = 0;
-          let lastSha256 = "";
 
-          for (let i = 0; i < targetNodes.length; i++) {
-            let node = targetNodes[i];
-            const alloc = allocations[i];
-            const isUnhealthy = node.isDead || (node.status || '').toUpperCase() === 'DEAD' || !!manualKilledNodes[node.nodeId];
-            let isFailover = false;
-
-            if (isUnhealthy) {
-              appendWebConsole(`🚨 [STEP 3: PREDICTOR 4s ALERT] Node [${node.hostname}] is UNHEALTHY / CRASHED (Risk 0.99)!`, '#f87171');
-              const survivor = targetNodes.find((n, idx) => idx !== i && !n.isDead && !manualKilledNodes[n.nodeId]) 
-                            || allAliveNodes.find(n => !n.isDead && !manualKilledNodes[n.nodeId])
-                            || node;
-              appendWebConsole(`⚡ [STEP 4: SCHEDULER RE-ASSIGNMENT] Re-scheduling in-flight slice (${alloc.sharePct}% workload) to surviving healthy node [${survivor.hostname}]!`, '#fbbf24');
-              node = survivor;
-              isFailover = true;
-            }
-
-            const shardTaskId = `TASK-CUST-${1000 + Math.floor(Math.random() * 9000)}`;
-            const shardArgs = userArgs 
-              ? `${userArgs} --shard-id ${i + 1} --total-shards ${targetNodes.length} --capacity-share ${alloc.sharePct}%`
-              : `--shard-id ${i + 1} --total-shards ${targetNodes.length} --capacity-share ${alloc.sharePct}%`;
-
-            // Server dispatch notification toast & live node status
-            showServerDispatchToast(node.hostname, `${entrypoint} (Slice ${i + 1}/${targetNodes.length} - ${alloc.sharePct}%)`);
+          targetNodes.forEach((node, idx) => {
+            const alloc = allocations[idx];
+            showServerDispatchToast(node.hostname || node.nodeId, `${entrypoint} (Shard ${idx + 1}/${targetNodes.length} - ${alloc.sharePct}%)`);
             window.nodeCurrentTasks[node.nodeId] = {
-              taskId: shardTaskId,
+              taskId: 'DISPATCHING',
               entrypoint: entrypoint,
               status: 'EXECUTING',
               startTime: Date.now()
             };
-            updateNodesUI();
+          });
+          updateNodesUI();
 
-            appendWebConsole(`⚡ Dispatched physical subtask payload to node [${node.hostname}] (${node.ip || '127.0.0.1'})...`, '#94a3b8');
+          appendWebConsole(`⚡ Submitting distributed cluster job (${targetNodes.length} node(s), capacity-weighted)...`, '#94a3b8');
 
-            try {
-              const res = await fetch('/api/v1/tasks/custom/execute', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  targetNodeId: node.hostname || node.nodeId,
-                  entrypoint: entrypoint,
-                  arguments: shardArgs,
-                  files: loadedFiles.map(f => ({ name: f.name, content: f.content }))
-                })
+          try {
+            const res = await fetch('/api/v1/tasks/custom/execute', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                targetNodeId: targetNodes[0].nodeId || targetNodes[0].hostname,
+                targetNodeIds: targetNodes.map(n => n.nodeId || n.hostname),
+                subTaskCount: targetNodes.length,
+                taskName: entrypoint,
+                entrypoint: entrypoint,
+                arguments: userArgs,
+                files: loadedFiles.map(f => ({ name: f.name, content: f.content }))
+              })
+            });
+
+            const result = await res.json();
+            allSuccessful = !!(result && result.ok);
+            aggregatedDuration = (result && result.durationMs) ? result.durationMs : 0;
+
+            const shards = (result && Array.isArray(result.shards) && result.shards.length > 0)
+              ? result.shards
+              : [{
+                  task_id: (result && result.taskId) || 'TASK-CUST',
+                  node_id: (result && result.targetNodeId) || (targetNodes[0].nodeId || targetNodes[0].hostname),
+                  hostname: (result && result.workerHostname) || targetNodes[0].hostname || targetNodes[0].nodeId,
+                  duration_ms: aggregatedDuration,
+                  exit_code: (result && result.exitCode != null) ? result.exitCode : (allSuccessful ? 0 : 1),
+                  stdout: (result && result.stdout) || '',
+                  stderr: (result && result.stderr) || '',
+                  sha256: (result && result.sha256) || '',
+                  state: (result && result.status) || (allSuccessful ? 'COMPLETED' : 'FAILED')
+                }];
+
+            shards.forEach((s, idx) => {
+              const nid = s.node_id || (targetNodes[idx] && targetNodes[idx].nodeId) || 'cluster';
+              const nhost = s.hostname || nid;
+              const shardOk = String(s.state || '').toUpperCase() === 'COMPLETED' || (s.exit_code === 0 && allSuccessful);
+
+              window.nodeCurrentTasks[nid] = {
+                taskId: s.task_id || result.taskId || 'TASK-CUST',
+                entrypoint: entrypoint,
+                status: shardOk ? 'COMPLETED' : 'FAILED',
+                durationMs: s.duration_ms || aggregatedDuration,
+                sha256: s.sha256 || result.sha256,
+                completedAt: Date.now()
+              };
+
+              if (shardOk) {
+                appendWebConsole(`✔ [NODE: ${nhost}] Shard ${idx + 1}/${shards.length} finished in ${s.duration_ms || 0} ms (Exit Code ${s.exit_code ?? 0})`, '#34d399');
+              } else {
+                appendWebConsole(`❌ [NODE: ${nhost}] Shard ${idx + 1}/${shards.length} failed: ${s.error || s.stderr || 'Unknown error'}`, '#f87171');
+              }
+              if (s.stdout && s.stdout.trim()) {
+                appendWebConsole(s.stdout.trim(), '#e2e8f0');
+              }
+              if (s.stderr && s.stderr.trim()) {
+                appendWebConsole(`[STDERR]\n` + s.stderr.trim(), '#f87171');
+              }
+
+              completedTasks.unshift({
+                taskId: s.task_id || result.taskId || `TASK-${idx}`,
+                workloadType: result.executionMode === 'CLUSTER_GRPC' ? 'CLUSTER_GRPC_CUSTOM' : 'CUSTOM_DEVICE_TASK',
+                workloadName: `Shard ${idx + 1}/${shards.length}: ${entrypoint}`,
+                assignedNode: nhost,
+                durationMs: s.duration_ms || aggregatedDuration,
+                result: `SHA-256: ${(s.sha256 || result.sha256 || 'verified').substring(0, 16)}... | Mode: ${result.executionMode || 'CLUSTER'}`,
+                isFailover: false
               });
 
-              const result = await res.json();
-              if (result && result.ok) {
-                aggregatedDuration += result.durationMs || 10;
-                lastSha256 = result.sha256;
-
-                window.nodeCurrentTasks[node.nodeId] = {
-                  taskId: result.taskId || shardTaskId,
-                  entrypoint: entrypoint,
-                  status: 'COMPLETED',
-                  durationMs: result.durationMs,
-                  sha256: result.sha256,
-                  completedAt: Date.now()
-                };
-                updateNodesUI();
-
-                appendWebConsole(`✔ [NODE: ${node.hostname}] Subtask ${i + 1}/${targetNodes.length} finished in ${result.durationMs} ms (Exit Code ${result.exitCode})`, '#34d399');
-                if (result.stdout) {
-                  appendWebConsole(result.stdout.trim(), '#e2e8f0');
-                }
-                if (result.stderr && result.stderr.trim()) {
-                  appendWebConsole(`[STDERR]\n` + result.stderr.trim(), '#f87171');
-                }
-
-                if (webExecDurationBadge) {
-                  webExecDurationBadge.textContent = `${aggregatedDuration} ms`;
-                }
-
-                if (webSha256Banner && result.sha256) {
-                  webSha256Banner.style.display = 'block';
-                  webSha256Banner.innerHTML = `🔒 <b>Cryptographic SHA-256 Digest:</b> <code>${result.sha256}</code>`;
-                }
-
-                // Record in completedTasks table
-                completedTasks.unshift({
-                  taskId: result.taskId || shardTaskId,
-                  workloadType: 'CUSTOM_DEVICE_TASK',
-                  workloadName: `Slice ${i + 1}/${targetNodes.length}: ${entrypoint} (${alloc.sharePct}%)`,
-                  assignedNode: node.hostname || node.nodeId,
-                  durationMs: result.durationMs,
-                  result: `SHA-256: ${result.sha256 ? result.sha256.substring(0, 16) : 'verified'}... | Exit: ${result.exitCode}`,
-                  isFailover: isFailover
-                });
-                renderCompletedTasks();
-
-                // Trigger 3D radar flight packet
+              const matchedNode = targetNodes.find(n => n.nodeId === nid || n.hostname === nhost) || targetNodes[0];
+              if (matchedNode) {
                 activeWorkPackets.push({
-                  id: result.taskId || shardTaskId,
+                  id: s.task_id || `TASK-${idx}`,
                   workloadType: 'CUSTOM_DEVICE_TASK',
                   workloadName: entrypoint,
-                  nodeId: node.nodeId,
-                  node: node,
-                  label: `${entrypoint} (${result.durationMs}ms)`,
+                  nodeId: matchedNode.nodeId,
+                  node: matchedNode,
+                  label: `${entrypoint} (${s.duration_ms || aggregatedDuration}ms)`,
                   phase: 'PROCESSING',
                   t: 0.5,
                   speed: 0.02,
                   computePct: 100,
-                  wasFailover: isFailover,
-                  packetColor: isFailover ? '#f59e0b' : '#10b981'
+                  wasFailover: false,
+                  packetColor: shardOk ? '#10b981' : '#f87171'
                 });
-
-                logTerminal(`✅ Subtask ${i + 1}/${targetNodes.length} finished on node [${node.hostname}] in ${result.durationMs} ms!`, 'success');
-
-              } else {
-                allSuccessful = false;
-                appendWebConsole(`❌ [NODE: ${node.hostname}] Execution failed: ${result ? result.stderr || 'Unknown error' : 'No response'}`, '#f87171');
-                logTerminal(`❌ Execution failed on node [${node.hostname}]`, 'error');
               }
+            });
 
-            } catch (err) {
-              allSuccessful = false;
-              appendWebConsole(`❌ Failed to communicate with node [${node.hostname}]: ${err.message}`, '#f87171');
+            if (result && result.stderr && shards.every(s => !s.stderr && !s.error)) {
+              appendWebConsole(`[STDERR]\n` + result.stderr.trim(), '#f87171');
             }
+            if (webExecDurationBadge) {
+              webExecDurationBadge.textContent = `${aggregatedDuration} ms`;
+            }
+            if (webSha256Banner && result && result.sha256) {
+              webSha256Banner.style.display = 'block';
+              webSha256Banner.innerHTML = `🔒 <b>Cryptographic SHA-256 Digest:</b> <code>${result.sha256}</code> (${result.executionMode || 'CLUSTER'})`;
+            }
+            updateNodesUI();
+            renderCompletedTasks();
+            logTerminal(
+              allSuccessful
+                ? `✅ Cluster execution finished across ${shards.length} shard(s) in ${aggregatedDuration} ms!`
+                : `❌ Cluster execution finished with errors.`,
+              allSuccessful ? 'success' : 'error'
+            );
+          } catch (err) {
+            allSuccessful = false;
+            appendWebConsole(`❌ Failed to dispatch cluster workload: ${err.message}`, '#f87171');
+            logTerminal(`❌ Failed to dispatch cluster workload: ${err.message}`, 'error');
           }
 
           if (allSuccessful) {

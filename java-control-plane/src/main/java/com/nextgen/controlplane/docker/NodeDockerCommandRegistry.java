@@ -36,4 +36,9 @@ public final class NodeDockerCommandRegistry {
     public Optional<StreamObserver<ControlPlaneProto.ServerDockerCommand>> get(String nodeId) {
         return Optional.ofNullable(channels.get(nodeId));
     }
+
+    /** Closes all currently open Docker state channels with {@code error} (e.g., on Raft step-down). */
+    public int closeAll(Throwable error) {
+        return com.nextgen.controlplane.task.SynchronizedStreamObserver.closeAll(channels, error);
+    }
 }

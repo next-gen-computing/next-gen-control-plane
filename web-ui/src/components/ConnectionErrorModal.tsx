@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { resetApiBase, setApiBase } from "@/lib/utils";
 
 interface ConnectionErrorModalProps {
   apiBase: string;
@@ -19,11 +20,14 @@ export function ConnectionErrorModal({
   const [autoRetry, setAutoRetry] = useState(true);
   const [isChecking, setIsChecking] = useState(false);
   const [pingResult, setPingResult] = useState<string | null>(null);
-  const [isOnline, setIsOnline] = useState(true);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+  const [customDraft, setCustomDraft] = useState<string | null>(null);
+  const draftApiUrl = customDraft ?? apiBase;
 
   // Monitor browser network connectivity
   useEffect(() => {
-    setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
     window.addEventListener("online", handleOnline);
@@ -33,21 +37,6 @@ export function ConnectionErrorModal({
       window.removeEventListener("offline", handleOffline);
     };
   }, []);
-
-  // Countdown timer for automatic retry
-  useEffect(() => {
-    if (!isOpen || !autoRetry || isChecking) return;
-    const interval = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          triggerRetry();
-          return 5;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [isOpen, autoRetry, isChecking]);
 
   const triggerRetry = useCallback(async () => {
     setIsChecking(true);
@@ -62,12 +51,27 @@ export function ConnectionErrorModal({
       } else {
         setPingResult(`HTTP Error: ${res.status} ${res.statusText}`);
       }
-    } catch (err: any) {
-      setPingResult(err.message || "Connection refused (Server unreachable)");
+    } catch (err: unknown) {
+      setPingResult((err instanceof Error ? err.message : "") || "Connection refused (Server unreachable)");
     } finally {
       setIsChecking(false);
     }
   }, [apiBase, onRetry]);
+
+  // Countdown timer for automatic retry
+  useEffect(() => {
+    if (!isOpen || !autoRetry || isChecking) return;
+    const interval = setInterval(() => {
+      setCountdown((prev) => {
+        if (prev <= 1) {
+          triggerRetry();
+          return 5;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [isOpen, autoRetry, isChecking, triggerRetry]);
 
   const testPing = async () => {
     setIsChecking(true);
@@ -79,9 +83,9 @@ export function ConnectionErrorModal({
       });
       const ms = Math.round(performance.now() - start);
       setPingResult(`Latency: ${ms}ms (${res.status} ${res.statusText})`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       const ms = Math.round(performance.now() - start);
-      setPingResult(`Failed in ${ms}ms: ${err.message || "ERR_CONNECTION_REFUSED"}`);
+      setPingResult(`Failed in ${ms}ms: ${(err instanceof Error ? err.message : "") || "ERR_CONNECTION_REFUSED"}`);
     } finally {
       setIsChecking(false);
     }
@@ -168,9 +172,70 @@ export function ConnectionErrorModal({
         <h2 style={{ margin: "0 0 8px 0", fontSize: "22px", fontWeight: 600, letterSpacing: "-0.02em" }}>
           Control Plane Unreachable
         </h2>
-        <p style={{ margin: "0 0 20px 0", fontSize: "14px", color: "rgba(232, 235, 247, 0.65)", lineHeight: 1.5 }}>
-          The web dashboard cannot establish a connection with the Next-Gen Control Plane backend. Telemetry streams and job submissions are temporarily paused.
+        <p style={{ margin: "0 0 14px 0", fontSize: "14px", color: "rgba(232, 235, 247, 0.65)", lineHeight: 1.5 }}>
+          The web dashboard cannot establish a connection with the Next-Gen Control Plane backend. Enter your cluster REST endpoint below or retry once the server is up.
         </p>
+
+        {/* Runtime Endpoint Switcher */}
+        <div style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap" }}>
+          <input
+            type="text"
+            value={draftApiUrl}
+            onChange={(e) => setCustomDraft(e.target.value)}
+            placeholder="https://cluster.example.com or http://10.52.18.67:8080"
+            style={{
+              flex: 1,
+              minWidth: "220px",
+              padding: "9px 12px",
+              borderRadius: "10px",
+              border: "1px solid rgba(255,255,255,0.16)",
+              background: "rgba(0,0,0,0.45)",
+              color: "#f8fafc",
+              fontSize: "12px",
+              fontFamily: "var(--font-geist-mono, monospace)",
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setApiBase(draftApiUrl);
+              setCustomDraft(null);
+              setPingResult(null);
+              onRetry();
+            }}
+            style={{
+              padding: "9px 14px",
+              borderRadius: "10px",
+              background: "#2563eb",
+              color: "#fff",
+              border: "none",
+              fontSize: "12px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Connect URL
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              resetApiBase();
+              setCustomDraft(null);
+              onRetry();
+            }}
+            style={{
+              padding: "9px 10px",
+              borderRadius: "10px",
+              background: "rgba(255,255,255,0.06)",
+              color: "#94a3b8",
+              border: "1px solid rgba(255,255,255,0.12)",
+              fontSize: "12px",
+              cursor: "pointer",
+            }}
+          >
+            Reset
+          </button>
+        </div>
 
         {/* Diagnostic Card */}
         <div

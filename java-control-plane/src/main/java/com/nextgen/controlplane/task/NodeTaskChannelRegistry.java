@@ -44,4 +44,9 @@ public final class NodeTaskChannelRegistry {
     public List<String> connectedNodeIds() {
         return List.copyOf(channels.keySet());
     }
+
+    /** Closes all currently open task channels with {@code error} (e.g., on Raft step-down). */
+    public int closeAll(Throwable error) {
+        return SynchronizedStreamObserver.closeAll(channels, error);
+    }
 }

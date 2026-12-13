@@ -1,23 +1,24 @@
 {
   "benchmark": "Proactive Migration MTTR (30 Trials)",
   "trials_count": 30,
-  "timestamp_epoch_ms": 1794764077696,
+  "timestamp_epoch_ms": 1796101623795,
+  "measurement_scope": "30-trial synthetic benchmark of the in-process risk pipeline (CPU-bound latency). The ~14 ms detection-to-mitigation figure in the IEEE paper is from a SINGLE live end-to-end gRPC experiment \u2014 it represents feasibility, not a statistically validated mean. Repeating the live experiment across multiple trials is planned for final validation.",
   "summary_statistics_ms": {
-    "mean": 1.6466166666666666,
-    "median": 1.5806499999999999,
-    "std_dev": 0.36528970702109237,
-    "min": 1.0142,
-    "max": 2.3102,
-    "p90": 2.22504,
-    "p95": 2.25432,
-    "p99": 2.29744
+    "mean": 1.6577333333333335,
+    "median": 1.51925,
+    "std_dev": 0.6559526392117717,
+    "min": 0.9295,
+    "max": 4.5728,
+    "p90": 2.16671,
+    "p95": 2.2123649999999997,
+    "p99": 3.895882000000002
   },
   "comparison_against_industry_baselines": {
-    "next_gen_proactive_mttr_ms": 1.6466166666666666,
+    "next_gen_proactive_mttr_ms": 1.6577333333333335,
     "reactive_heartbeat_timeout_ms": 9000.0,
     "kubernetes_default_eviction_ms": 340000.0,
-    "speedup_vs_reactive_heartbeat": 5465.8,
-    "speedup_vs_kubernetes_eviction": 206484.0
+    "speedup_vs_reactive_heartbeat": 5429.1,
+    "speedup_vs_kubernetes_eviction": 205099.3
   },
   "trials": [
     {
@@ -26,11 +27,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-2",
-      "detection_latency_ms": 0.4136,
-      "candidate_selection_ms": 0.0632,
-      "reassignment_ms": 0.0098,
+      "detection_latency_ms": 3.2033,
+      "candidate_selection_ms": 0.0379,
+      "reassignment_ms": 0.0125,
       "ipc_overhead_ms": 1.3191,
-      "total_mttr_ms": 1.8057
+      "total_mttr_ms": 4.5728
     },
     {
       "trial": 2,
@@ -38,11 +39,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-2",
-      "detection_latency_ms": 0.1057,
-      "candidate_selection_ms": 0.0505,
-      "reassignment_ms": 0.0062,
+      "detection_latency_ms": 0.0556,
+      "candidate_selection_ms": 0.0249,
+      "reassignment_ms": 0.0034,
       "ipc_overhead_ms": 1.2963,
-      "total_mttr_ms": 1.4587
+      "total_mttr_ms": 1.3802
     },
     {
       "trial": 3,
@@ -50,11 +51,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-4",
-      "detection_latency_ms": 0.191,
-      "candidate_selection_ms": 0.0433,
-      "reassignment_ms": 0.0076,
+      "detection_latency_ms": 0.0431,
+      "candidate_selection_ms": 0.0236,
+      "reassignment_ms": 0.0021,
       "ipc_overhead_ms": 1.2562,
-      "total_mttr_ms": 1.4981
+      "total_mttr_ms": 1.325
     },
     {
       "trial": 4,
@@ -62,11 +63,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-3",
-      "detection_latency_ms": 0.09,
-      "candidate_selection_ms": 0.0429,
-      "reassignment_ms": 0.0047,
+      "detection_latency_ms": 0.0425,
+      "candidate_selection_ms": 0.0234,
+      "reassignment_ms": 0.0019,
       "ipc_overhead_ms": 1.2373,
-      "total_mttr_ms": 1.3749
+      "total_mttr_ms": 1.3051
     },
     {
       "trial": 5,
@@ -74,11 +75,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-3",
-      "detection_latency_ms": 0.0908,
-      "candidate_selection_ms": 0.0497,
-      "reassignment_ms": 0.0052,
+      "detection_latency_ms": 0.0429,
+      "candidate_selection_ms": 0.0233,
+      "reassignment_ms": 0.0018,
       "ipc_overhead_ms": 1.7872,
-      "total_mttr_ms": 1.9329
+      "total_mttr_ms": 1.8552
     },
     {
       "trial": 6,
@@ -86,11 +87,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-3",
-      "detection_latency_ms": 0.0881,
-      "candidate_selection_ms": 0.0486,
-      "reassignment_ms": 0.0043,
+      "detection_latency_ms": 0.0424,
+      "candidate_selection_ms": 0.0233,
+      "reassignment_ms": 0.0016,
       "ipc_overhead_ms": 1.575,
-      "total_mttr_ms": 1.716
+      "total_mttr_ms": 1.6423
     },
     {
       "trial": 7,
@@ -98,11 +99,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-1",
-      "detection_latency_ms": 0.0861,
-      "candidate_selection_ms": 0.0488,
-      "reassignment_ms": 0.0049,
+      "detection_latency_ms": 0.0423,
+      "candidate_selection_ms": 0.023,
+      "reassignment_ms": 0.0015,
       "ipc_overhead_ms": 1.211,
-      "total_mttr_ms": 1.3508
+      "total_mttr_ms": 1.2778
     },
     {
       "trial": 8,
@@ -110,11 +111,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-4",
-      "detection_latency_ms": 0.0782,
-      "candidate_selection_ms": 0.0443,
-      "reassignment_ms": 0.0038,
+      "detection_latency_ms": 0.0422,
+      "candidate_selection_ms": 0.0444,
+      "reassignment_ms": 0.003,
       "ipc_overhead_ms": 1.4466,
-      "total_mttr_ms": 1.5729
+      "total_mttr_ms": 1.5362
     },
     {
       "trial": 9,
@@ -122,11 +123,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-2",
-      "detection_latency_ms": 0.0767,
-      "candidate_selection_ms": 0.0411,
-      "reassignment_ms": 0.0036,
+      "detection_latency_ms": 0.044,
+      "candidate_selection_ms": 0.0233,
+      "reassignment_ms": 0.0016,
       "ipc_overhead_ms": 0.9652,
-      "total_mttr_ms": 1.0866
+      "total_mttr_ms": 1.0341
     },
     {
       "trial": 10,
@@ -134,11 +135,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-1",
-      "detection_latency_ms": 0.1478,
-      "candidate_selection_ms": 0.0489,
-      "reassignment_ms": 0.0059,
+      "detection_latency_ms": 0.0423,
+      "candidate_selection_ms": 0.0232,
+      "reassignment_ms": 0.0016,
       "ipc_overhead_ms": 2.0636,
-      "total_mttr_ms": 2.2662
+      "total_mttr_ms": 2.1307
     },
     {
       "trial": 11,
@@ -146,11 +147,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-1",
-      "detection_latency_ms": 0.0931,
-      "candidate_selection_ms": 0.0483,
-      "reassignment_ms": 0.0045,
+      "detection_latency_ms": 0.0422,
+      "candidate_selection_ms": 0.023,
+      "reassignment_ms": 0.0178,
       "ipc_overhead_ms": 1.6177,
-      "total_mttr_ms": 1.7636
+      "total_mttr_ms": 1.7007
     },
     {
       "trial": 12,
@@ -158,11 +159,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-3",
-      "detection_latency_ms": 0.0815,
-      "candidate_selection_ms": 0.0425,
-      "reassignment_ms": 0.0042,
+      "detection_latency_ms": 0.0442,
+      "candidate_selection_ms": 0.0237,
+      "reassignment_ms": 0.0021,
       "ipc_overhead_ms": 2.0952,
-      "total_mttr_ms": 2.2234
+      "total_mttr_ms": 2.1652
     },
     {
       "trial": 13,
@@ -170,11 +171,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-1",
-      "detection_latency_ms": 0.081,
-      "candidate_selection_ms": 0.0415,
-      "reassignment_ms": 0.0043,
+      "detection_latency_ms": 0.0428,
+      "candidate_selection_ms": 0.023,
+      "reassignment_ms": 0.0015,
       "ipc_overhead_ms": 2.113,
-      "total_mttr_ms": 2.2398
+      "total_mttr_ms": 2.1803
     },
     {
       "trial": 14,
@@ -182,11 +183,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-3",
-      "detection_latency_ms": 0.0857,
-      "candidate_selection_ms": 0.0424,
-      "reassignment_ms": 0.0042,
+      "detection_latency_ms": 0.0421,
+      "candidate_selection_ms": 0.023,
+      "reassignment_ms": 0.0016,
       "ipc_overhead_ms": 1.5757,
-      "total_mttr_ms": 1.708
+      "total_mttr_ms": 1.6424
     },
     {
       "trial": 15,
@@ -194,11 +195,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-2",
-      "detection_latency_ms": 0.0917,
-      "candidate_selection_ms": 0.0477,
-      "reassignment_ms": 0.0044,
+      "detection_latency_ms": 0.0422,
+      "candidate_selection_ms": 0.0232,
+      "reassignment_ms": 0.0015,
       "ipc_overhead_ms": 1.5768,
-      "total_mttr_ms": 1.7206
+      "total_mttr_ms": 1.6437
     },
     {
       "trial": 16,
@@ -206,11 +207,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-3",
-      "detection_latency_ms": 0.0964,
-      "candidate_selection_ms": 0.0502,
-      "reassignment_ms": 0.0047,
+      "detection_latency_ms": 0.0422,
+      "candidate_selection_ms": 0.023,
+      "reassignment_ms": 0.0014,
       "ipc_overhead_ms": 0.8629,
-      "total_mttr_ms": 1.0142
+      "total_mttr_ms": 0.9295
     },
     {
       "trial": 17,
@@ -218,11 +219,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-3",
-      "detection_latency_ms": 0.1025,
-      "candidate_selection_ms": 0.0471,
-      "reassignment_ms": 0.0058,
+      "detection_latency_ms": 0.0463,
+      "candidate_selection_ms": 0.0235,
+      "reassignment_ms": 0.0019,
       "ipc_overhead_ms": 1.3231,
-      "total_mttr_ms": 1.4785
+      "total_mttr_ms": 1.3948
     },
     {
       "trial": 18,
@@ -230,11 +231,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-1",
-      "detection_latency_ms": 0.0893,
-      "candidate_selection_ms": 0.0485,
-      "reassignment_ms": 0.0048,
+      "detection_latency_ms": 0.0422,
+      "candidate_selection_ms": 0.0229,
+      "reassignment_ms": 0.0015,
       "ipc_overhead_ms": 2.0244,
-      "total_mttr_ms": 2.167
+      "total_mttr_ms": 2.091
     },
     {
       "trial": 19,
@@ -242,11 +243,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-4",
-      "detection_latency_ms": 0.2541,
-      "candidate_selection_ms": 0.0614,
-      "reassignment_ms": 0.0076,
+      "detection_latency_ms": 0.0422,
+      "candidate_selection_ms": 0.0231,
+      "reassignment_ms": 0.0015,
       "ipc_overhead_ms": 0.9706,
-      "total_mttr_ms": 1.2937
+      "total_mttr_ms": 1.0374
     },
     {
       "trial": 20,
@@ -254,11 +255,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-4",
-      "detection_latency_ms": 0.177,
-      "candidate_selection_ms": 0.047,
-      "reassignment_ms": 0.0071,
+      "detection_latency_ms": 0.0661,
+      "candidate_selection_ms": 0.0237,
+      "reassignment_ms": 0.0022,
       "ipc_overhead_ms": 1.3566,
-      "total_mttr_ms": 1.5877
+      "total_mttr_ms": 1.4486
     },
     {
       "trial": 21,
@@ -266,11 +267,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-3",
-      "detection_latency_ms": 0.0848,
-      "candidate_selection_ms": 0.0401,
-      "reassignment_ms": 0.0042,
+      "detection_latency_ms": 0.0421,
+      "candidate_selection_ms": 0.0231,
+      "reassignment_ms": 0.0015,
       "ipc_overhead_ms": 0.9965,
-      "total_mttr_ms": 1.1256
+      "total_mttr_ms": 1.0632
     },
     {
       "trial": 22,
@@ -278,11 +279,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-4",
-      "detection_latency_ms": 0.0852,
-      "candidate_selection_ms": 0.0432,
-      "reassignment_ms": 0.0042,
+      "detection_latency_ms": 0.0425,
+      "candidate_selection_ms": 0.0231,
+      "reassignment_ms": 0.0014,
       "ipc_overhead_ms": 1.9155,
-      "total_mttr_ms": 2.0481
+      "total_mttr_ms": 1.9825
     },
     {
       "trial": 23,
@@ -290,11 +291,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-4",
-      "detection_latency_ms": 0.0871,
-      "candidate_selection_ms": 0.0464,
-      "reassignment_ms": 0.0046,
+      "detection_latency_ms": 0.0421,
+      "candidate_selection_ms": 0.0233,
+      "reassignment_ms": 0.0014,
       "ipc_overhead_ms": 1.4355,
-      "total_mttr_ms": 1.5736
+      "total_mttr_ms": 1.5023
     },
     {
       "trial": 24,
@@ -302,11 +303,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-3",
-      "detection_latency_ms": 0.0762,
-      "candidate_selection_ms": 0.0428,
-      "reassignment_ms": 0.0048,
+      "detection_latency_ms": 0.0425,
+      "candidate_selection_ms": 0.0231,
+      "reassignment_ms": 0.0015,
       "ipc_overhead_ms": 1.0014,
-      "total_mttr_ms": 1.1252
+      "total_mttr_ms": 1.0685
     },
     {
       "trial": 25,
@@ -314,11 +315,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-4",
-      "detection_latency_ms": 0.0853,
-      "candidate_selection_ms": 0.0468,
-      "reassignment_ms": 0.0047,
+      "detection_latency_ms": 0.0419,
+      "candidate_selection_ms": 0.0231,
+      "reassignment_ms": 0.0016,
       "ipc_overhead_ms": 1.753,
-      "total_mttr_ms": 1.8898
+      "total_mttr_ms": 1.8196
     },
     {
       "trial": 26,
@@ -326,11 +327,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-4",
-      "detection_latency_ms": 0.1022,
-      "candidate_selection_ms": 0.0449,
-      "reassignment_ms": 0.0039,
+      "detection_latency_ms": 0.0423,
+      "candidate_selection_ms": 0.0233,
+      "reassignment_ms": 0.0014,
       "ipc_overhead_ms": 1.3828,
-      "total_mttr_ms": 1.5338
+      "total_mttr_ms": 1.4498
     },
     {
       "trial": 27,
@@ -338,11 +339,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-1",
-      "detection_latency_ms": 0.0903,
-      "candidate_selection_ms": 0.0444,
-      "reassignment_ms": 0.0041,
+      "detection_latency_ms": 0.0427,
+      "candidate_selection_ms": 0.023,
+      "reassignment_ms": 0.0015,
       "ipc_overhead_ms": 2.1714,
-      "total_mttr_ms": 2.3102
+      "total_mttr_ms": 2.2386
     },
     {
       "trial": 28,
@@ -350,11 +351,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-2",
-      "detection_latency_ms": 0.0856,
-      "candidate_selection_ms": 0.0492,
-      "reassignment_ms": 0.0046,
+      "detection_latency_ms": 0.0419,
+      "candidate_selection_ms": 0.023,
+      "reassignment_ms": 0.0015,
       "ipc_overhead_ms": 1.6954,
-      "total_mttr_ms": 1.8348
+      "total_mttr_ms": 1.7618
     },
     {
       "trial": 29,
@@ -362,11 +363,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-4",
-      "detection_latency_ms": 0.0924,
-      "candidate_selection_ms": 0.0486,
-      "reassignment_ms": 0.0047,
+      "detection_latency_ms": 0.0418,
+      "candidate_selection_ms": 0.0233,
+      "reassignment_ms": 0.0014,
       "ipc_overhead_ms": 1.2156,
-      "total_mttr_ms": 1.3613
+      "total_mttr_ms": 1.2821
     },
     {
       "trial": 30,
@@ -374,11 +375,11 @@
       "at_risk": true,
       "risk_score": 1.1,
       "target_node": "node-worker-2",
-      "detection_latency_ms": 0.0874,
-      "candidate_selection_ms": 0.0416,
-      "reassignment_ms": 0.0044,
+      "detection_latency_ms": 0.0422,
+      "candidate_selection_ms": 0.0233,
+      "reassignment_ms": 0.0017,
       "ipc_overhead_ms": 1.2034,
-      "total_mttr_ms": 1.3368
+      "total_mttr_ms": 1.2706
     }
   ]
 }

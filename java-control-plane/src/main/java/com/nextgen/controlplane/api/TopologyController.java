@@ -173,12 +173,12 @@ public class TopologyController {
      */
     @PostMapping("/tasks/demo")
     public ResponseEntity<Map<String, Object>> submitDemoTask(
-            @RequestParam(defaultValue = "COMPUTE_PRIME") String workloadType,
-            @RequestParam(defaultValue = "1") long startRange,
-            @RequestParam(defaultValue = "50000") long endRange,
-            @RequestParam(defaultValue = "1") int splits,
-            @RequestParam(required = false) String assignedNode,
-            @RequestParam(defaultValue = "false") boolean simulatedFailover) {
+            @RequestParam(name = "workloadType", defaultValue = "COMPUTE_PRIME") String workloadType,
+            @RequestParam(name = "startRange", defaultValue = "1") long startRange,
+            @RequestParam(name = "endRange", defaultValue = "50000") long endRange,
+            @RequestParam(name = "splits", defaultValue = "1") int splits,
+            @RequestParam(name = "assignedNode", required = false) String assignedNode,
+            @RequestParam(name = "simulatedFailover", defaultValue = "false") boolean simulatedFailover) {
 
         long startTime = System.currentTimeMillis();
         String taskId = "TASK-" + (1000 + (int)(Math.random() * 9000));
