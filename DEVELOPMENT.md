@@ -39,6 +39,8 @@ Build architecture, local compilation, multi-module test verification, JaCoCo qu
 mvn clean install -DskipTests
 ```
 
+**What this command does:** Removes old `target/` directories (`clean`), compiles the parent reactor and all three JVM modules (`java-control-plane`, `desktop-ui`, `cli`), generates Java Protobuf/gRPC classes from `proto/control_plane.proto`, builds runnable shaded fat JARs, installs them into your local `~/.m2` repository (`install`), and skips tests (`-DskipTests`) for speed.
+
 ### Build Outputs
 
 | Module | Artifact Produced | Entry Point / Notes |
@@ -59,6 +61,8 @@ If you edit [`proto/control_plane.proto`](proto/control_plane.proto), regenerate
 cd python-predictor
 python -m grpc_tools.protoc -I../proto --python_out=. --grpc_python_out=. ../proto/control_plane.proto
 ```
+
+**What this command does:** Moves into `python-predictor/` and runs the gRPC Python compiler (`grpc_tools.protoc`) to regenerate Python message classes (`--python_out=.`) and gRPC client/server stubs (`--grpc_python_out=.`) from `../proto/control_plane.proto` using `../proto` as the import root (`-I../proto`).
 
 ---
 
@@ -88,6 +92,12 @@ npm run lint
 npm audit
 ```
 
+**What these commands do:**
+- `mvn install` compiles all Java modules, executes every unit/integration test suite, verifies JaCoCo minimum coverage thresholds, and installs built JARs locally.
+- `mvn -N install -q` installs only the root parent POM (`-N` = non-recursive) quietly (`-q`) so single-module commands like `mvn -pl <module> test` (`-pl` = project list) resolve shared dependency versions without rebuilding the entire reactor.
+- `pip install -r requirements.txt pytest` installs pinned ML/gRPC dependencies plus `pytest`; `pytest tests/ -v` executes the Python predictor test suite with verbose per-test output (`-v`).
+- `npm install` installs the locked Node.js packages in `web-ui/`, `npm run lint` runs ESLint checks across TypeScript/React code, and `npm audit` checks installed packages against known npm security advisories. (On Windows PowerShell, use `npm.cmd` if `npm.ps1` is blocked by ExecutionPolicy.)
+
 ### Integration & Chaos Harnesses
 
 ```bash
@@ -102,6 +112,11 @@ python scripts/e2e-test.py --server 127.0.0.1:50051
 # Reproducible benchmark & chaos suite (outputs JSON artifacts under benchmarks/results/)
 python benchmarks/run_chaos_benchmarks.py
 ```
+
+**What these commands do:**
+- `docker compose up --build -d` rebuilds and starts the default `docker-compose.yml` stack in the background; `python scripts/integration-test.py` runs live HTTP/gRPC smoke checks against those containers; `docker compose down` stops and removes the temporary containers and network afterward.
+- `python scripts/e2e-test.py --server 127.0.0.1:50051` runs end-to-end distributed job/task validation against an already running Control Plane server and connected worker agents at `127.0.0.1:50051`.
+- `python benchmarks/run_chaos_benchmarks.py` runs all six reproducible chaos/performance benchmark scripts and writes updated JSON reports into `benchmarks/results/`.
 
 ---
 

@@ -8,17 +8,17 @@ import { API_CHANGE_EVENT, getApiBase } from "@/lib/utils";
 interface NodeInfo {
   nodeId: string; hostname: string; ip: string; port: number;
   status: string; cpuUsage: number | null; memoryUsage: number | null;
-  cpuStale: boolean; memoryStale: boolean;
+  cpuStale: boolean; memoryStale: boolean; atRisk?: boolean;
   cpuCores: number; totalMemoryBytes: number; heartbeatAgeMs: number;
 }
 
 interface Stats {
   totalNodes: number; aliveNodes: number; deadNodes: number;
   activeTasks: number; completedTasks: number; failedTasks: number;
-  avgCpuPct: number; avgMemPct: number;
+  avgCpuPct: number | null; avgMemPct: number | null;
 }
 
-interface HistPoint { t: string; avgCpu: number; avgMem: number; }
+interface HistPoint { t: string; avgCpu: number | null; avgMem: number | null; }
 
 function usageColor(pct: number) {
   if (pct < 60) return "low";
@@ -32,43 +32,61 @@ function fmtBytes(b: number) {
   return `${(b / 1e6).toFixed(0)} MB`;
 }
 
-// Tiny sparkline SVG built from data points
-function Sparkline({ data, color, label }: { data: number[]; color: string; label: string }) {
+// Tiny sparkline SVG built from data points while preserving null telemetry gaps
+function Sparkline({ data, color, gradId, label }: { data: (number | null)[]; color: string; gradId: string; label: string }) {
   const h = 120, w = 500;
-  const max = Math.max(...data, 1);
-  const pts = data.map((v, i) => {
-    const x = (i / (data.length - 1)) * w;
-    const y = h - (v / max) * h * 0.85 - 10;
-    return `${x},${y}`;
-  }).join(" ");
-  const areaBottom = `${data.length > 1 ? (data.length - 1) / (data.length - 1) * w : 0},${h} 0,${h}`;
-  const areaPath = data.length > 1
-    ? `M 0,${h - (data[0] / max) * h * 0.85 - 10} L ${pts} L ${areaBottom} Z`
-    : `M 0,${h} L ${w},${h} Z`;
+  const validValues = data.filter((v): v is number => v != null && Number.isFinite(v));
+  const max = Math.max(...validValues, 1);
+  const latest = data.length > 0 ? data[data.length - 1] : null;
+  const denom = Math.max(1, data.length - 1);
+  const toX = (i: number) => (data.length === 1 ? w / 2 : (i / denom) * w);
+  const toY = (v: number) => h - (v / max) * h * 0.85 - 10;
+
+  const segments: { x: number; y: number }[][] = [];
+  let current: { x: number; y: number }[] = [];
+  data.forEach((v, i) => {
+    if (v != null && Number.isFinite(v)) {
+      current.push({ x: toX(i), y: toY(v) });
+    } else if (current.length > 0) {
+      segments.push(current);
+      current = [];
+    }
+  });
+  if (current.length > 0) segments.push(current);
 
   return (
     <div className="card" style={{ marginBottom: 0 }}>
       <div className="card-header">
         <span className="card-title">{label}</span>
         <span style={{ fontSize: 11, color: "var(--text3)" }}>
-          {data.length > 0 ? `${data[data.length - 1].toFixed(1)}%` : "—"}
+          {latest != null && Number.isFinite(latest) ? `${latest.toFixed(1)}%` : "—"}
         </span>
       </div>
       <div style={{ padding: "0 20px 20px", height: 140 }}>
         <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ width: "100%", height: "100%", display: "block" }}>
           <defs>
-            <linearGradient id={`grad-${color}`} x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={`grad-${gradId}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={color} stopOpacity="0.3" />
               <stop offset="100%" stopColor={color} stopOpacity="0.02" />
             </linearGradient>
           </defs>
-          {data.length > 1 && (
-            <>
-              <path d={areaPath} fill={`url(#grad-${color})`} />
-              <polyline points={pts} className="chart-line" stroke={color} />
-            </>
-          )}
-          {data.length === 0 && (
+          {segments.map((seg, idx) => {
+            if (seg.length === 1) {
+              const p = seg[0];
+              return <circle key={idx} cx={p.x} cy={p.y} r="4" fill={color} />;
+            }
+            const pts = seg.map((p) => `${p.x},${p.y}`).join(" ");
+            const first = seg[0];
+            const last = seg[seg.length - 1];
+            const areaPath = `M ${first.x},${h} L ${pts} L ${last.x},${h} Z`;
+            return (
+              <g key={idx}>
+                <path d={areaPath} fill={`url(#grad-${gradId})`} />
+                <polyline points={pts} className="chart-line" stroke={color} />
+              </g>
+            );
+          })}
+          {validValues.length === 0 && (
             <text x={w / 2} y={h / 2} textAnchor="middle" fill="var(--text3)" fontSize="14" fontFamily="Inter">
               Waiting for data…
             </text>
@@ -93,18 +111,22 @@ export default function DashboardPage() {
         fetch(`${api}/api/v1/cluster/stats`),
         fetch(`${api}/api/v1/nodes`),
       ]);
-      if (!sRes.ok || !nRes.ok) throw new Error(`HTTP ${sRes.status}`);
+      if (!sRes.ok || !nRes.ok) {
+        throw new Error(`HTTP stats=${sRes.status} nodes=${nRes.status}`);
+      }
       const s = await sRes.json();
       const n = await nRes.json();
       setStats(s);
       setNodes(n.nodes ?? []);
       setError(null);
 
-      // Keep rolling 20-point history
+      // Keep rolling 20-point history, preserving null telemetry gaps
+      const rawCpu = s.avgCpuPct;
+      const rawMem = s.avgMemPct;
       const newPt: HistPoint = {
         t: new Date().toLocaleTimeString(),
-        avgCpu: +(s.avgCpuPct ?? 0).toFixed(1),
-        avgMem: +(s.avgMemPct ?? 0).toFixed(1),
+        avgCpu: rawCpu != null && Number.isFinite(Number(rawCpu)) ? +Number(rawCpu).toFixed(1) : null,
+        avgMem: rawMem != null && Number.isFinite(Number(rawMem)) ? +Number(rawMem).toFixed(1) : null,
       };
       histRef.current = [...histRef.current.slice(-19), newPt];
       setHist([...histRef.current]);
@@ -186,8 +208,8 @@ export default function DashboardPage() {
 
         {/* Charts */}
         <div className="chart-row">
-          <Sparkline data={cpuHistory}   color="var(--primary)" label="CPU Usage % (cluster avg)" />
-          <Sparkline data={memHistory}   color="var(--cyan)"    label="Memory Usage % (cluster avg)" />
+          <Sparkline data={cpuHistory} color="var(--primary)" gradId="cpu" label="CPU Usage % (cluster avg)" />
+          <Sparkline data={memHistory} color="var(--cyan)"    gradId="mem" label="Memory Usage % (cluster avg)" />
         </div>
 
         {/* Node grid */}
@@ -207,13 +229,18 @@ export default function DashboardPage() {
               {nodes.map(node => {
                 const cpu = node.cpuUsage != null ? node.cpuUsage : null;
                 const mem = node.memoryUsage != null ? node.memoryUsage : null;
-                const isDead = node.status !== "ALIVE";
+                const statusUpper = (node.status || "").toUpperCase();
+                const isDead = ["DEAD", "OFFLINE", "SUSPECTED_DEAD", "UNREACHABLE", "FAILED", "DEREGISTERED"].includes(statusUpper);
+                const isAtRisk = !isDead && (statusUpper === "AT_RISK" || Boolean(node.atRisk));
+                const cardCls = isDead ? " dead" : isAtRisk ? " risk" : "";
+                const dotCls = isDead ? "dead" : isAtRisk ? "risk" : "alive";
+                const badgeCls = isDead ? "badge-dead" : isAtRisk ? "badge-risk" : "badge-alive";
                 return (
-                  <div key={node.nodeId} className={`node-card${isDead ? " dead" : ""}`}>
+                  <div key={node.nodeId} className={`node-card${cardCls}`}>
                     <div className="node-top">
-                      <span className={`node-dot ${isDead ? "dead" : "alive"}`} />
+                      <span className={`node-dot ${dotCls}`} />
                       <span className="node-name">{node.hostname || node.nodeId.slice(0, 20)}</span>
-                      <span className={`node-badge badge-${isDead ? "dead" : "alive"}`}>{node.status}</span>
+                      <span className={`node-badge ${badgeCls}`}>{isAtRisk && statusUpper === "ALIVE" ? "AT_RISK" : node.status}</span>
                     </div>
                     <div className="node-ip">{node.ip}:{node.port}</div>
                     <div className="progress-row">
@@ -223,7 +250,7 @@ export default function DashboardPage() {
                       </div>
                       <div className="progress-track">
                         <div className={`progress-fill ${usageColor(cpu ?? 0)}`}
-                          style={{ width: `${Math.min(cpu ?? 0, 100)}%` }} />
+                          style={{ width: `${cpu != null ? Math.min(cpu, 100) : 0}%` }} />
                       </div>
                     </div>
                     <div className="progress-row">
@@ -233,7 +260,7 @@ export default function DashboardPage() {
                       </div>
                       <div className="progress-track">
                         <div className={`progress-fill ${usageColor(mem ?? 0)}`}
-                          style={{ width: `${Math.min(mem ?? 0, 100)}%` }} />
+                          style={{ width: `${mem != null ? Math.min(mem, 100) : 0}%` }} />
                       </div>
                     </div>
                     <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 8 }}>

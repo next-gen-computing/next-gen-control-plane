@@ -113,7 +113,14 @@ Launches PostgreSQL 16 (with Flyway migrations), Spring Boot 3.5.16 + gRPC Contr
 docker compose -f docker-compose.full-stack.yml up -d --build
 ```
 
+**What this command does:** Builds and starts the full containerized stack (`PostgreSQL 16`, Java Control Plane, Next.js Web Dashboard, and optional monitoring) using `docker-compose.full-stack.yml`:
+- `-f docker-compose.full-stack.yml` selects the full-stack Compose definition instead of the default `docker-compose.yml`.
+- `up` creates networks/volumes (if missing) and starts all defined containers.
+- `-d` runs the containers detached in the background so your terminal remains usable.
+- `--build` rebuilds application Docker images from local source before starting them.
+
 - **Next.js Web Dashboard:** [`http://localhost:3000`](http://localhost:3000)
+- **Built-in Spring Console Pages:** [`/dashboard`](http://localhost:8080/dashboard) · [`/prime`](http://localhost:8080/prime) · [`/workloads`](http://localhost:8080/workloads) · [`/nodes`](http://localhost:8080/nodes) · [`/scanner`](http://localhost:8080/scanner) · [`/logs`](http://localhost:8080/logs)
 - **Spring REST API:** [`http://localhost:8080/api/nodes`](http://localhost:8080/api/nodes)
 - **Legacy Node JSON Endpoint:** [`http://localhost:8085/api/nodes`](http://localhost:8085/api/nodes)
 - **Control Plane gRPC & Metrics:** `localhost:50051` · [`http://localhost:9091/metrics`](http://localhost:9091/metrics) (`9090` in standard compose / local JAR)
@@ -133,6 +140,11 @@ $env:ROLE = "agent"; $env:CONTROL_PLANE_HOST = "localhost"; $env:TLS_ENABLED = "
 java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar
 ```
 
+**What these commands do:**
+- `mvn clean install -DskipTests` deletes previous build outputs (`clean`), compiles and packages all Java modules plus installs them into your local Maven cache (`install`), and skips running automated tests (`-DskipTests`) for a fast initial build.
+- Terminal 1 starts the Control Plane JVM from the shaded fat JAR: `ROLE="server"` enables the gRPC server (`:50051`) and Spring Boot web console (`:8080`), `TLS_ENABLED="false"` runs plaintext local dev mode (no certificates required), and `SPRING_PROFILES_ACTIVE="dev"` activates the in-memory H2 database instead of requiring PostgreSQL.
+- Terminal 2 starts a worker agent JVM from the same fat JAR: `ROLE="agent"` opens an outbound-only gRPC worker stream to `CONTROL_PLANE_HOST` (`localhost:50051`) with `TLS_ENABLED="false"` so it can execute distributed prime/custom workloads without opening any inbound ports.
+
 ### Option C — Native JavaFX Desktop App & `nx` CLI
 
 ```bash
@@ -143,6 +155,10 @@ mvn -pl desktop-ui javafx:run
 java -jar cli/target/nextgen-cli-1.0-SNAPSHOT.jar up examples/hello-cluster/docker-compose.yml \
   --project demo --control-plane localhost:50051
 ```
+
+**What these commands do:**
+- `mvn -pl desktop-ui javafx:run` selects only the `desktop-ui` Maven module (`-pl desktop-ui`) and launches the native JavaFX desktop application via its Maven plugin (`javafx:run`).
+- `java -jar cli/target/nextgen-cli-1.0-SNAPSHOT.jar up ...` invokes the `nx` CLI `up` subcommand to parse `examples/hello-cluster/docker-compose.yml`, group services under project name `demo` (`--project demo`), and submit the workload to the Control Plane at `localhost:50051` (`--control-plane localhost:50051`).
 
 ---
 
@@ -182,6 +198,8 @@ All scripts and JSON outputs live under [`benchmarks/`](benchmarks/) and [`bench
 # Reproduce all 6 benchmark suites and regenerate JSON reports
 python benchmarks/run_chaos_benchmarks.py
 ```
+
+**What this command does:** Runs the master benchmark orchestrator (`benchmarks/run_chaos_benchmarks.py`), executing all six evaluation suites (MTTR, Raft partition chaos, baseline comparison, scalability/stress, risk classification, and LSTM load forecasting) and overwriting the JSON report artifacts inside `benchmarks/results/`.
 
 ---
 

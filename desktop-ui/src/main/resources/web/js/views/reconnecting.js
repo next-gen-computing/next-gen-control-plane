@@ -149,7 +149,7 @@ NG.views.reconnecting = {
             probeVal.textContent = "Pinging…";
             probeVal.style.color = "#93c5fd";
             const startT = performance.now();
-            fetch('/api/health')
+            fetch('/api/role/probe')
                 .then((res) => {
                     const ms = Math.round(performance.now() - startT);
                     probeVal.textContent = `HTTP ${res.status} (${ms}ms)`;

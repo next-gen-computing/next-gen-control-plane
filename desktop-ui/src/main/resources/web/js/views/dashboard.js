@@ -179,27 +179,41 @@ NG.views.dashboard = {
         let cpuChart   = null;
         let memChart   = null;
 
+        let nodeNames = new Map();
+        const nameFor = (id) => nodeNames.get(id) || id;
+        let backfilled = false;
+
         function initCharts(nodes) {
             if (!window.Plotly || nodes.length === 0) return;
             if (cpuChart) return; // already initialised
 
-            // NG.components.plotlyTimeseries will be used if available
-            if (NG.components && NG.components.plotlyTimeseries) {
-                cpuChart = NG.components.plotlyTimeseries.create(cpuPlot, {
-                    title: 'CPU %', yRange: [0, 100], cpuLeg
-                });
-                memChart = NG.components.plotlyTimeseries.create(memPlot, {
-                    title: 'Memory %', yRange: [0, 100], memLeg
-                });
+            if (NG.charts && NG.charts.timeSeries) {
+                cpuChart = NG.charts.timeSeries.create(cpuPlot, 'CPU %', 'Live utilization');
+                memChart = NG.charts.timeSeries.create(memPlot, 'Memory %', 'Live utilization');
+                fetch('/api/metrics/history')
+                    .then(r => r.ok ? r.json() : [])
+                    .then(samples => {
+                        if (!Array.isArray(samples)) return;
+                        cpuChart.backfill(samples.filter(s => s.metric === 'CPU'), nameFor);
+                        memChart.backfill(samples.filter(s => s.metric === 'MEMORY'), nameFor);
+                        backfilled = true;
+                    })
+                    .catch(() => {});
             }
         }
 
         const closeNodes   = NG.sse.subscribe('/api/nodes/stream', (nodes) => {
+            nodeNames = new Map(nodes.map(n => [n.id, n.name || n.id]));
             renderNodes(nodes);
             initCharts(nodes);
         });
         const closeCluster = NG.sse.subscribe('/api/cluster/stream', renderSummary);
+        const closeMetrics = NG.sse.subscribe('/api/metrics/stream', (samples) => {
+            if (!backfilled || !cpuChart || !memChart || !Array.isArray(samples)) return;
+            cpuChart.applyLive(samples.filter(s => s.metric === 'CPU'), nameFor);
+            memChart.applyLive(samples.filter(s => s.metric === 'MEMORY'), nameFor);
+        });
 
-        return () => { closeNodes(); closeCluster(); };
+        return () => { closeNodes(); closeCluster(); closeMetrics(); };
     }
 };

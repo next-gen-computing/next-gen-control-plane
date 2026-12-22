@@ -1,6 +1,7 @@
 package com.nextgen.controlplane.discovery;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nextgen.controlplane.EnvConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -77,7 +78,9 @@ public final class LanDiscoveryBeacon {
             this.broadcastSocket = new DatagramSocket();
             this.broadcastSocket.setBroadcast(true);
         } catch (SocketException e) {
-            LOG.warn("Could not create UDP broadcast socket for LAN discovery: {}", e.getMessage());
+            LOG.warn("Could not create UDP broadcast socket for LAN discovery — aborting beacon start: {}", e.getMessage());
+            this.broadcastSocket = null;
+            return;
         }
 
         this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -174,7 +177,7 @@ public final class LanDiscoveryBeacon {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces != null && interfaces.hasMoreElements()) {
                 NetworkInterface ni = interfaces.nextElement();
-                if (!ni.isUp() || ni.isLoopback()) continue;
+                if (isVirtualOrIgnoredInterface(ni)) continue;
                 for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
                     InetAddress bcast = ia.getBroadcast();
                     if (bcast != null) {
@@ -186,6 +189,50 @@ public final class LanDiscoveryBeacon {
         return broadcasts;
     }
 
+    /** Returns {@code true} for loopback, down, virtual, Docker, WSL, Hyper-V, VMware, or VirtualBox adapters. */
+    public static boolean isVirtualOrIgnoredInterface(NetworkInterface ni) {
+        try {
+            if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) {
+                return true;
+            }
+        } catch (SocketException e) {
+            return true;
+        }
+        String name = (ni.getName() == null ? "" : ni.getName()).toLowerCase(Locale.ROOT);
+        String display = (ni.getDisplayName() == null ? "" : ni.getDisplayName()).toLowerCase(Locale.ROOT);
+        String combined = name + " " + display;
+        return combined.contains("docker") || combined.contains("wsl")
+                || combined.contains("hyper-v") || combined.contains("vethernet")
+                || combined.contains("virtualbox") || combined.contains("vmware")
+                || combined.contains("vmnet") || combined.contains("virbr")
+                || combined.contains("vbox") || combined.contains("veth")
+                || combined.contains("br-") || combined.contains("virtual");
+    }
+
+    /** Detects non-loopback, non-link-local IPv4 addresses on physical interfaces, preferring {@code NODE_IP} when set. */
+    public static List<String> detectLanIpv4Addresses() {
+        String override = EnvConfig.stringValue("NODE_IP", "").trim();
+        if (!override.isEmpty()) {
+            return List.of(override);
+        }
+        List<String> detected = new ArrayList<>();
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                NetworkInterface ni = interfaces.nextElement();
+                if (isVirtualOrIgnoredInterface(ni)) continue;
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress a = addrs.nextElement();
+                    if (a instanceof Inet4Address && !a.isLoopbackAddress() && !a.isLinkLocalAddress()) {
+                        detected.add(a.getHostAddress());
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return detected;
+    }
+
     private void resolveLocalIdentity() {
         try {
             InetAddress localHost = InetAddress.getLocalHost();
@@ -194,21 +241,7 @@ public final class LanDiscoveryBeacon {
             this.hostname = "control-plane-host";
         }
 
-        List<String> detected = new ArrayList<>();
-        try {
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                NetworkInterface ni = interfaces.nextElement();
-                if (!ni.isUp() || ni.isLoopback()) continue;
-                Enumeration<InetAddress> addrs = ni.getInetAddresses();
-                while (addrs.hasMoreElements()) {
-                    InetAddress a = addrs.nextElement();
-                    if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
-                        detected.add(a.getHostAddress());
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
+        List<String> detected = detectLanIpv4Addresses();
 
         if (!detected.isEmpty()) {
             this.allIps = detected;

@@ -161,12 +161,14 @@ NG.components.nodeCard = {
                 refs.heartbeat.style.fontSize = '11px';
 
                 if (n.failureProbability != null && n.failureProbability !== 'N/A') {
-                    const risk = parseFloat(n.failureProbability);
+                    const raw = String(n.failureProbability).trim();
+                    const parsed = parseFloat(raw);
+                    const risk = isNaN(parsed) ? NaN : (raw.endsWith('%') ? parsed / 100 : parsed);
                     const riskColor = isNaN(risk) ? 'var(--ng-text-subtle)'
                         : risk > 0.7 ? NG.palette.STATUS_CRITICAL
                         : risk > 0.4 ? NG.palette.STATUS_WARNING
                         : NG.palette.STATUS_GOOD;
-                    refs.risk.textContent = `Risk ${isNaN(risk) ? n.failureProbability : (risk * 100).toFixed(0) + '%'}`;
+                    refs.risk.textContent = `Risk ${isNaN(risk) ? raw : (risk * 100).toFixed(1) + '%'}`;
                     refs.risk.style.color = riskColor;
                     refs.risk.style.fontSize = '11px';
                 } else {

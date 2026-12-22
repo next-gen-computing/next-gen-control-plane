@@ -1,41 +1,77 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { Shell } from "@/components/Shell";
 import { API_CHANGE_EVENT, getApiBase } from "@/lib/utils";
 
-interface AuditEvent {
-  id: number; occurred_at: string;
-  actor_id: string; action: string;
-  entity_type: string; entity_id: string;
+type AuditEvent = Record<string, unknown>;
+
+function pickField(ev: AuditEvent, ...keys: string[]): string {
+  for (const k of keys) {
+    const val = ev[k];
+    if (val != null && val !== "") {
+      return typeof val === "string" ? val : JSON.stringify(val);
+    }
+  }
+  const lowerMap = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(ev)) {
+    lowerMap.set(k.toLowerCase(), v);
+  }
+  for (const k of keys) {
+    const val = lowerMap.get(k.toLowerCase());
+    if (val != null && val !== "") {
+      return typeof val === "string" ? val : JSON.stringify(val);
+    }
+  }
+  return "";
+}
+
+function formatAuditTime(raw: string): string {
+  if (!raw) return "—";
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? raw : d.toLocaleString();
 }
 
 export default function AuditPage() {
-  const [events, setEvents]  = useState<AuditEvent[]>([]);
-  const [total, setTotal]    = useState(0);
-  const [page, setPage]      = useState(0);
-  const [pages, setPages]    = useState(1);
+  const [events, setEvents]   = useState<AuditEvent[]>([]);
+  const [total, setTotal]     = useState(0);
+  const [page, setPage]       = useState(0);
+  const [pages, setPages]     = useState(1);
   const [loading, setLoading] = useState(true);
+  const [error, setError]     = useState<string | null>(null);
+  const hasLoadedRef          = useRef(false);
 
-  const fetch_ = useCallback(async () => {
-    setLoading(true);
+  const fetch_ = useCallback(async (isBackground = false) => {
+    if (!isBackground && !hasLoadedRef.current) setLoading(true);
     const api = getApiBase();
     try {
       const res = await fetch(`${api}/api/v1/audit?page=${page}&size=50`);
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = await res.json();
-      setEvents(d.events ?? []); setTotal(d.total ?? 0); setPages(d.totalPages ?? 1);
-    } finally { setLoading(false); }
+      setEvents(d.events ?? []);
+      setTotal(d.total ?? 0);
+      setPages(d.totalPages ?? 1);
+      setError(null);
+      hasLoadedRef.current = true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load audit log");
+    } finally {
+      setLoading(false);
+    }
   }, [page]);
 
   useEffect(() => {
-    const initId = setTimeout(fetch_, 0);
-    const id = setInterval(fetch_, 5000);
-    window.addEventListener(API_CHANGE_EVENT, fetch_);
+    const initId = setTimeout(() => fetch_(false), 0);
+    const id = setInterval(() => fetch_(true), 5000);
+    const onApi = () => {
+      hasLoadedRef.current = false;
+      fetch_(false);
+    };
+    window.addEventListener(API_CHANGE_EVENT, onApi);
     return () => {
       clearTimeout(initId);
       clearInterval(id);
-      window.removeEventListener(API_CHANGE_EVENT, fetch_);
+      window.removeEventListener(API_CHANGE_EVENT, onApi);
     };
   }, [fetch_]);
 
@@ -47,9 +83,16 @@ export default function AuditPage() {
           <p className="page-sub">Immutable event trail — every cluster state change, newest first.</p>
         </div>
 
+        {error && (
+          <div className="alert alert-error">
+            <span className="alert-icon">⚠</span>
+            <span>Failed to fetch audit events — {error}</span>
+          </div>
+        )}
+
         <div className="alert alert-info" style={{ marginBottom: 20 }}>
           <span className="alert-icon">ℹ</span>
-          <div>
+          <div style={{ width: "100%" }}>
             Audit events are written when tasks/jobs/nodes change state.
             Events appear here once the Spring Boot server is running with a database connected.
             <span style={{ float: "right", opacity: 0.7 }}>{total.toLocaleString()} events</span>
@@ -70,8 +113,10 @@ export default function AuditPage() {
           ) : events.length === 0 ? (
             <div className="empty-state">
               <div className="empty-icon">◻</div>
-              <div className="empty-text">No audit events yet</div>
-              <div className="empty-sub">Events appear when tasks, jobs, or nodes change state.</div>
+              <div className="empty-text">{error ? "Unable to display audit events" : "No audit events yet"}</div>
+              <div className="empty-sub">
+                {error ? "Resolve the API error above and retry." : "Events appear when tasks, jobs, or nodes change state."}
+              </div>
             </div>
           ) : (
             <>
@@ -79,29 +124,49 @@ export default function AuditPage() {
                 <table>
                   <thead>
                     <tr>
-                      {["Time", "Actor", "Action", "Entity", "ID"].map(h => <th key={h}>{h}</th>)}
+                      {["Time", "Actor", "Action", "Entity", "ID", "Details"].map(h => <th key={h}>{h}</th>)}
                     </tr>
                   </thead>
                   <tbody>
-                    {events.map((ev, i) => (
-                      <tr key={ev.id ?? i}>
-                        <td style={{ color: "var(--text3)", fontSize: 11, whiteSpace: "nowrap" }}>
-                          {new Date(ev.occurred_at).toLocaleString()}
-                        </td>
-                        <td><span className="mono" style={{ color: "var(--text3)" }}>{ev.actor_id || "system"}</span></td>
-                        <td>
-                          <span className={`action-${ev.action}`} style={{ fontWeight: 600, fontSize: 12 }}>
-                            {ev.action}
-                          </span>
-                        </td>
-                        <td>
-                          <span style={{ fontSize: 11, background: "var(--bg2)", padding: "2px 7px", borderRadius: 5, color: "var(--text3)" }}>
-                            {ev.entity_type}
-                          </span>
-                        </td>
-                        <td><span className="mono" style={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", display: "inline-block", verticalAlign: "middle" }}>{ev.entity_id || "—"}</span></td>
-                      </tr>
-                    ))}
+                    {events.map((ev, i) => {
+                      const rowId = pickField(ev, "id", "ID") || String(i);
+                      const occurredAt = pickField(ev, "occurred_at", "OCCURRED_AT", "timestamp", "createdAt", "created_at");
+                      const actorId = pickField(ev, "actor_id", "ACTOR_ID", "actorId") || "system";
+                      const action = pickField(ev, "action", "ACTION", "event_type", "eventType") || "EVENT";
+                      const entityType = pickField(ev, "entity_type", "ENTITY_TYPE", "entityType") || "—";
+                      const entityId = pickField(ev, "entity_id", "ENTITY_ID", "entityId") || "—";
+                      const details = pickField(ev, "details_json", "DETAILS_JSON", "details", "payload") || "—";
+                      return (
+                        <tr key={rowId}>
+                          <td style={{ color: "var(--text3)", fontSize: 11, whiteSpace: "nowrap" }}>
+                            {formatAuditTime(occurredAt)}
+                          </td>
+                          <td><span className="mono" style={{ color: "var(--text3)" }}>{actorId}</span></td>
+                          <td>
+                            <span className={`action-${action}`} style={{ fontWeight: 600, fontSize: 12 }}>
+                              {action}
+                            </span>
+                          </td>
+                          <td>
+                            <span style={{ fontSize: 11, background: "var(--bg2)", padding: "2px 7px", borderRadius: 5, color: "var(--text3)" }}>
+                              {entityType}
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              className="mono"
+                              title={entityId}
+                              style={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", display: "inline-block", verticalAlign: "middle" }}
+                            >
+                              {entityId}
+                            </span>
+                          </td>
+                          <td style={{ fontSize: 11, color: "var(--text3)", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={details}>
+                            {details}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

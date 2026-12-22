@@ -1,5 +1,6 @@
 package com.nextgen.controlplane.task;
 
+import com.nextgen.controlplane.ControlPlaneWriter;
 import com.nextgen.controlplane.NodeRecord;
 import com.nextgen.controlplane.NodeRegistry;
 import com.nextgen.controlplane.RoundRobinScheduler;
@@ -32,16 +33,25 @@ public final class ProactiveMigrator implements MigrationTrigger {
     private final NodeRegistry nodeRegistry;
     private final RoundRobinScheduler scheduler;
     private final JobCoordinator jobCoordinator;
+    private final ControlPlaneWriter writer;
 
     public ProactiveMigrator(TaskRegistry taskRegistry, TaskDispatcher taskDispatcher,
                              NodeTaskChannelRegistry channelRegistry, NodeRegistry nodeRegistry,
                              RoundRobinScheduler scheduler, JobCoordinator jobCoordinator) {
+        this(taskRegistry, taskDispatcher, channelRegistry, nodeRegistry, scheduler, jobCoordinator, null);
+    }
+
+    public ProactiveMigrator(TaskRegistry taskRegistry, TaskDispatcher taskDispatcher,
+                             NodeTaskChannelRegistry channelRegistry, NodeRegistry nodeRegistry,
+                             RoundRobinScheduler scheduler, JobCoordinator jobCoordinator,
+                             ControlPlaneWriter writer) {
         this.taskRegistry = taskRegistry;
         this.taskDispatcher = taskDispatcher;
         this.channelRegistry = channelRegistry;
         this.nodeRegistry = nodeRegistry;
         this.scheduler = scheduler;
         this.jobCoordinator = jobCoordinator;
+        this.writer = writer;
     }
 
     @Override
@@ -70,7 +80,11 @@ public final class ProactiveMigrator implements MigrationTrigger {
         }
         String newNodeId = replacement.get().getNodeId();
 
-        taskRegistry.markMigrating(task.getTaskId());
+        if (writer != null) {
+            writer.markTaskMigrating(task.getTaskId());
+        } else {
+            taskRegistry.markMigrating(task.getTaskId());
+        }
         bestEffortCancel(oldNodeId, task.getTaskId(), reason);
 
         boolean dispatched = taskDispatcher.dispatch(task.getTaskId(), newNodeId);

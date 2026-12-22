@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nodes — Next-Gen Control Plane</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💻</text></svg>">
+  <link rel="stylesheet" href="/css/console.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <main>
+    <div id="joinRequestAlertBanner" class="join-banner">
+      <div>
+        <div style="font-weight:700; font-size:0.92rem;">📡 Nearby Node Join Request Pending Approval</div>
+        <div id="bannerRequestSub" style="font-size:0.78rem; color:#94a3b8;">Waiting for hardware details...</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="bannerApproveBtn" class="btn btn-success btn-sm">Approve &amp; Join</button>
+        <button id="bannerRejectBtn" class="btn btn-danger btn-sm">Decline</button>
+      </div>
+    </div>
+
+    <section class="page-intro">
+      <div>
+        <h1>💻 Registered Cluster Nodes &amp; Live Telemetry</h1>
+        <p>Real-time hardware specs, CPU/memory readings, failure risk score, and active executing tasks with live elapsed timers.</p>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="refreshNodesBtn" class="btn btn-sm">Refresh</button>
+        <a href="/scanner" class="btn btn-success btn-sm">Connect New Node</a>
+      </div>
+    </section>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-title"><span>Registered Nodes</span></div>
+        <div id="totalNodesKpi" class="kpi-value">0</div>
+        <div class="kpi-sub">Total tracked by NodeRegistry</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title"><span>Alive Nodes</span></div>
+        <div id="aliveNodesKpi" class="kpi-value" style="color:var(--green);">0</div>
+        <div class="kpi-sub">Eligible for workload scheduling</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title"><span>Offline / Dead</span></div>
+        <div id="deadNodesKpi" class="kpi-value" style="color:var(--red);">0</div>
+        <div class="kpi-sub">Excluded until agent restarts</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title"><span>Active Tasks</span></div>
+        <div id="activeTasksKpi" class="kpi-value" style="color:var(--cyan);">0</div>
+        <div class="kpi-sub">Currently executing on fleet</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><span>Cluster Worker Fleet</span></div>
+        <span id="fleetUpdatedLabel" style="font-size:0.75rem; color:var(--text-muted); font-family:var(--font-mono);">Updating...</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Node ID</th>
+              <th>Hostname</th>
+              <th>IP</th>
+              <th>Status</th>
+              <th>Hardware</th>
+              <th>CPU</th>
+              <th>RAM</th>
+              <th>Risk</th>
+              <th>Current Activity</th>
+            </tr>
+          </thead>
+          <tbody id="nodesBody">
+            <tr><td colspan="9" style="text-align:center; color:var(--text-muted); padding:24px;">Loading live node fleet...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/console-common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      NGConsole.initPage('nodes');
+
+      const ACTIVE_TASK_STATES = ['RUNNING', 'DISPATCHED', 'QUEUED', 'MIGRATING'];
+
+      async function loadNodes() {
+        try {
+          const res = await fetch('/api/v1/nodes');
+          if (!res.ok) {
+            NGConsole.setErrorBanner('nodes', `HTTP ${res.status}`);
+            return;
+          }
+          NGConsole.setErrorBanner('nodes', null);
+          const data = await res.json();
+          const nodes = data.nodes || [];
+          const alive = nodes.filter(n => !NGConsole.isDeadNode(n));
+          const dead = nodes.filter(n => NGConsole.isDeadNode(n));
+          const activeCount = nodes.filter(n => n.activeTask && ACTIVE_TASK_STATES.includes(String(n.activeTask.status || '').toUpperCase())).length;
+
+          document.getElementById('totalNodesKpi').textContent = String(nodes.length);
+          document.getElementById('aliveNodesKpi').textContent = String(alive.length);
+          document.getElementById('deadNodesKpi').textContent = String(dead.length);
+          document.getElementById('activeTasksKpi').textContent = String(activeCount);
+          document.getElementById('fleetUpdatedLabel').textContent = `Updated ${new Date().toLocaleTimeString()}`;
+
+          const tbody = document.getElementById('nodesBody');
+          if (nodes.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; color:var(--text-muted); padding:28px;">
+              No worker nodes connected yet. Open <a href="/scanner" style="color:var(--cyan);">/scanner</a> for copyable <span class="code-badge">ROLE=agent</span> join commands.
+            </td></tr>`;
+            return;
+          }
+
+          tbody.innerHTML = nodes.map(n => {
+            const isDead = NGConsole.isDeadNode(n);
+            const isRisk = !isDead && (String(n.status || '').toUpperCase() === 'AT_RISK' || Boolean(n.atRisk));
+            const statusCls = isDead ? 'status-dead' : (isRisk ? 'status-warn' : 'status-alive');
+            const cpuText = n.cpuUsage != null ? Number(n.cpuUsage).toFixed(1) + '%' : 'n/a';
+            const memText = n.memoryUsage != null ? Number(n.memoryUsage).toFixed(1) + '%' : 'n/a';
+            const riskVal = n.riskScore != null ? Number(n.riskScore).toFixed(3) : 'n/a';
+            const act = n.activeTask
+              ? `<span class="status-badge status-warn">${NGConsole.escapeHtml(n.activeTask.taskName || n.activeTask.taskId)} (${NGConsole.formatDuration(n.activeTask.elapsedMs)})</span>`
+              : '<span style="color:var(--text-muted); font-size:0.75rem;">IDLE</span>';
+            return `<tr>
+              <td style="font-family:var(--font-mono); color:var(--cyan);">${NGConsole.escapeHtml(n.nodeId)}</td>
+              <td>${NGConsole.formatDeviceIcon(n)} <b>${NGConsole.escapeHtml(n.hostname || '—')}</b></td>
+              <td style="font-family:var(--font-mono);">${NGConsole.escapeHtml(n.ip || '—')}</td>
+              <td><span class="status-badge ${statusCls}">${NGConsole.escapeHtml(n.status || 'UNKNOWN')}</span></td>
+              <td style="font-size:0.76rem; color:var(--text-muted);">${n.cpuCores || 'n/a'} cores / ${NGConsole.formatBytes(n.totalMemoryBytes)}</td>
+              <td style="font-family:var(--font-mono);">${cpuText}</td>
+              <td style="font-family:var(--font-mono);">${memText}</td>
+              <td style="font-family:var(--font-mono); color:${n.atRisk ? 'var(--red)' : 'var(--green)'};">${riskVal}</td>
+              <td>${act}</td>
+            </tr>`;
+          }).join('');
+        } catch (err) {
+          NGConsole.setErrorBanner('nodes', (err && err.message) || 'API unreachable');
+        }
+      }
+
+      document.getElementById('refreshNodesBtn').addEventListener('click', loadNodes);
+      loadNodes();
+      setInterval(loadNodes, 2000);
+    })();
+  </script>
+</body>
+</html>

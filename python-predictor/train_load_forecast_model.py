@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import os
 import sys
 import time
@@ -52,18 +53,29 @@ MIN_TRAINING_EXAMPLES = 20
 
 
 def read_jsonl(path: str) -> list[dict]:
+    """Reads in binary mode and decodes each line individually so a single invalid UTF-8 byte skips
+    only that line rather than aborting the entire read."""
     if not path or not os.path.exists(path):
         return []
     rows = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line_num, line in enumerate(f, start=1):
-            line = line.strip()
+    with open(path, "rb") as f:
+        for line_num, raw_line in enumerate(f, start=1):
+            try:
+                line = raw_line.decode("utf-8").strip()
+            except UnicodeDecodeError as e:
+                LOG.warning("Skipping line %d in %s with invalid UTF-8: %s", line_num, path, e)
+                continue
             if not line:
                 continue
             try:
-                rows.append(json.loads(line))
+                parsed = json.loads(line)
             except json.JSONDecodeError as e:
                 LOG.warning("Skipping malformed line %d in %s: %s", line_num, path, e)
+                continue
+            if not isinstance(parsed, dict):
+                LOG.warning("Skipping non-object JSON line %d in %s", line_num, path)
+                continue
+            rows.append(parsed)
     return rows
 
 
@@ -180,6 +192,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args(argv)
 
+    if args.sequence_length < 1:
+        LOG.error("--sequence-length must be >= 1 (got %d)", args.sequence_length)
+        return 2
+    if args.hidden_size < 1:
+        LOG.error("--hidden-size must be >= 1 (got %d)", args.hidden_size)
+        return 2
+    if not math.isfinite(args.horizon_seconds) or args.horizon_seconds <= 0.0:
+        LOG.error("--horizon-seconds must be finite and > 0 (got %r)", args.horizon_seconds)
+        return 2
+    if args.epochs < 1:
+        LOG.error("--epochs must be >= 1 (got %d)", args.epochs)
+        return 2
+    if not math.isfinite(args.learning_rate) or args.learning_rate <= 0.0:
+        LOG.error("--learning-rate must be finite and > 0 (got %r)", args.learning_rate)
+        return 2
+
     snapshots = read_jsonl(args.snapshots)
     LOG.info("Loaded %d snapshot row(s)", len(snapshots))
 
@@ -206,7 +234,9 @@ def main(argv: list[str] | None = None) -> int:
 
     os.makedirs(args.output_dir, exist_ok=True)
     weights_path = os.path.join(args.output_dir, WEIGHTS_FILENAME)
-    torch.save(model.state_dict(), weights_path)
+    weights_tmp_path = weights_path + ".tmp"
+    torch.save(model.state_dict(), weights_tmp_path)
+    os.replace(weights_tmp_path, weights_path)
 
     metadata = {
         "sequenceLength": args.sequence_length,
@@ -220,8 +250,10 @@ def main(argv: list[str] | None = None) -> int:
         "trainedAtEpochMillis": int(time.time() * 1000),
     }
     metadata_path = os.path.join(args.output_dir, METADATA_FILENAME)
-    with open(metadata_path, "w", encoding="utf-8") as f:
+    metadata_tmp_path = metadata_path + ".tmp"
+    with open(metadata_tmp_path, "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
+    os.replace(metadata_tmp_path, metadata_path)
 
     LOG.info("Trained on %d examples (%d train / %d val) — train_mse=%.3f val_mse=%.3f",
               len(examples), len(train_examples), len(val_examples), train_loss, val_loss)

@@ -33,6 +33,12 @@ public final class NodeDockerCommandRegistry {
         channels.remove(nodeId, outbound);
     }
 
+    /** Same guarded removal as {@link #unregister}, returning {@code true} only if {@code outbound}
+     * was actually the active stream for {@code nodeId}. */
+    public boolean removeAndCheck(String nodeId, StreamObserver<ControlPlaneProto.ServerDockerCommand> outbound) {
+        return channels.remove(nodeId, outbound);
+    }
+
     public Optional<StreamObserver<ControlPlaneProto.ServerDockerCommand>> get(String nodeId) {
         return Optional.ofNullable(channels.get(nodeId));
     }

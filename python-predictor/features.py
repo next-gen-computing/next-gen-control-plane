@@ -18,11 +18,60 @@ previousRttSeconds, previousRttAvailable.
 
 from __future__ import annotations
 
+import logging
+import math
+import os
+
 import numpy as np
 
-LOW_BATTERY_THRESHOLD_PERCENT = 15.0
-MEMORY_CEILING_PERCENT = 90.0
-TREND_WINDOW = 5
+LOG = logging.getLogger("features")
+
+DEFAULT_LOW_BATTERY_THRESHOLD_PERCENT = 15.0
+DEFAULT_MEMORY_CEILING_PERCENT = 90.0
+DEFAULT_TREND_WINDOW = 5
+
+
+def _env_float_clamped(name: str, default: float, min_val: float, max_val: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        LOG.warning("Invalid %s=%r; using default %s", name, raw, default)
+        return default
+    if not math.isfinite(value):
+        LOG.warning("Non-finite %s=%r; using default %s", name, raw, default)
+        return default
+    clamped = max(min_val, min(max_val, value))
+    if clamped != value:
+        LOG.warning("Clamping %s=%s to [%s, %s] -> %s", name, value, min_val, max_val, clamped)
+    return clamped
+
+
+def _env_int_clamped(name: str, default: int, min_val: int, max_val: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        LOG.warning("Invalid %s=%r; using default %s", name, raw, default)
+        return default
+    clamped = max(min_val, min(max_val, value))
+    if clamped != value:
+        LOG.warning("Clamping %s=%s to [%s, %s] -> %s", name, value, min_val, max_val, clamped)
+    return clamped
+
+
+# Optional env overrides matching RuleBasedRiskScorer.java defaults (15.0, 90.0, 5), clamped safely.
+LOW_BATTERY_THRESHOLD_PERCENT = _env_float_clamped(
+    "RISK_LOW_BATTERY_THRESHOLD_PERCENT", DEFAULT_LOW_BATTERY_THRESHOLD_PERCENT, 0.0, 100.0
+)
+MEMORY_CEILING_PERCENT = _env_float_clamped(
+    "RISK_MEMORY_CEILING_PERCENT", DEFAULT_MEMORY_CEILING_PERCENT, 0.0, 100.0
+)
+TREND_WINDOW = _env_int_clamped("RISK_TREND_WINDOW", DEFAULT_TREND_WINDOW, 2, 1000)
 
 FEATURE_NAMES = [
     "battery_percent",
@@ -66,15 +115,16 @@ def has_rising_rtt(samples: list[dict]) -> bool:
     for sample in window:
         if not sample.get("previousRttAvailable", False):
             return False  # an honest trend needs every point real — a gap breaks it, not skips it
-        rtt = sample.get("previousRttSeconds", 0.0)
-        if rtt <= previous:
+        rtt = float(sample.get("previousRttSeconds", 0.0))
+        if not np.isfinite(rtt) or rtt <= previous:
             return False
         previous = rtt
     return True
 
 
 def has_memory_pressure(samples: list[dict], latest: dict) -> bool:
-    if not latest.get("memoryAvailable", False) or latest.get("memoryPercent", 0.0) < MEMORY_CEILING_PERCENT:
+    latest_mem = float(latest.get("memoryPercent", 0.0))
+    if not latest.get("memoryAvailable", False) or not np.isfinite(latest_mem) or latest_mem < MEMORY_CEILING_PERCENT:
         return False
     window = _last_n(samples)
     if len(window) < TREND_WINDOW:
@@ -83,9 +133,9 @@ def has_memory_pressure(samples: list[dict], latest: dict) -> bool:
     for sample in window:
         if not sample.get("memoryAvailable", False):
             return False
-        mem = sample.get("memoryPercent", 0.0)
-        if mem < previous:
-            return False  # dropped — not monotonically non-decreasing
+        mem = float(sample.get("memoryPercent", 0.0))
+        if not np.isfinite(mem) or mem < previous:
+            return False  # dropped or non-finite — not monotonically non-decreasing
         previous = mem
     return True
 
@@ -118,7 +168,8 @@ def staleness_millis(samples: list[dict]) -> float:
     data itself. A large inter-sample gap here is itself a real signal (irregular/delayed reporting)."""
     if len(samples) < 2:
         return 0.0
-    return float(samples[-1].get("recordedAtMillis", 0) - samples[-2].get("recordedAtMillis", 0))
+    delta = float(samples[-1].get("recordedAtMillis", 0) - samples[-2].get("recordedAtMillis", 0))
+    return max(0.0, delta) if np.isfinite(delta) else 0.0
 
 
 def extract_features(recent_samples: list[dict]) -> np.ndarray:

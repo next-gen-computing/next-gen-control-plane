@@ -88,6 +88,11 @@ public class CustomTasksRouteHandler implements HttpHandler {
             return;
         }
 
+        if (request == null) {
+            JsonSupport.sendJson(exchange, 400, Map.of("ok", false, "error", "Request body must not be null"));
+            return;
+        }
+
         String jobId = "TASK-CUST-" + System.currentTimeMillis() + "-" + TASK_SEQ.incrementAndGet();
         long startTime = System.currentTimeMillis();
 
@@ -109,9 +114,23 @@ public class CustomTasksRouteHandler implements HttpHandler {
                     return;
                 }
             } catch (ControlPlaneUnavailableException unavailable) {
-                // Control plane not running or unreachable; fall through to local execution only if offline
+                if (!requestedTargets.isEmpty()) {
+                    JsonSupport.sendJson(exchange, 503, Map.of(
+                            "ok", false,
+                            "taskId", jobId,
+                            "executionMode", "CLUSTER_GRPC",
+                            "status", "FAILED",
+                            "exitCode", 1,
+                            "durationMs", System.currentTimeMillis() - startTime,
+                            "stdout", "",
+                            "stderr", "Control plane unavailable — refusing to run remote-targeted task locally",
+                            "sha256", CustomWorkloadExecutor.sha256Hex("")
+                    ));
+                    return;
+                }
+                // No explicit remote target requested; allow local fallback when offline
             } catch (Exception e) {
-                JsonSupport.sendJson(exchange, 200, Map.of(
+                JsonSupport.sendJson(exchange, 502, Map.of(
                         "ok", false,
                         "taskId", jobId,
                         "executionMode", "CLUSTER_GRPC",

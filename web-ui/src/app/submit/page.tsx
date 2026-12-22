@@ -34,6 +34,24 @@ interface UploadedFile {
   name: string;
   content: string;
   size: number;
+  encoding?: "utf8" | "base64";
+}
+
+const MAX_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
+
+function isTerminalState(state?: string): boolean {
+  const s = (state || "").toUpperCase();
+  return s === "COMPLETED" || s === "FAILED" || s === "PARTIAL_FAILURE" || s === "CANCELLED";
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
 }
 
 interface ShardResult {
@@ -187,7 +205,7 @@ public class ClusterTask {
 };
 
 export default function SubmitWorkloadPage() {
-  const [apiBase, setApiBase] = useState<string>(() => getApiBase());
+  const [apiBase, setApiBase] = useState<string>("");
   const [tab, setTab] = useState<TabMode>("custom");
   const [nodes, setNodes] = useState<ClusterNode[]>([]);
   const [nodesError, setNodesError] = useState<string | null>(null);
@@ -212,7 +230,7 @@ export default function SubmitWorkloadPage() {
   const [execResult, setExecResult] = useState<ExecutionResponse | null>(null);
   const [trackedJob, setTrackedJob] = useState<TrackedJob | null>(null);
   const [trackedTasks, setTrackedTasks] = useState<TrackedTask[]>([]);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(0);
 
   // Range job tab state
   const [rangeStart, setRangeStart] = useState<number>(2);
@@ -222,17 +240,28 @@ export default function SubmitWorkloadPage() {
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    if (folderInputRef.current) {
-      folderInputRef.current.setAttribute("webkitdirectory", "");
-      folderInputRef.current.setAttribute("directory", "");
+  const setFolderInputRef = useCallback((el: HTMLInputElement | null) => {
+    folderInputRef.current = el;
+    if (el) {
+      el.setAttribute("webkitdirectory", "");
+      el.setAttribute("directory", "");
     }
   }, []);
 
   useEffect(() => {
-    const onApiChanged = () => setApiBase(getApiBase());
-    window.addEventListener(API_CHANGE_EVENT, onApiChanged);
-    return () => window.removeEventListener(API_CHANGE_EVENT, onApiChanged);
+    const syncApi = () => {
+      const next = getApiBase();
+      setApiBase(next);
+      setNodes([]);
+      setSingleNodeId("");
+      setSubsetNodeIds([]);
+    };
+    const initId = setTimeout(() => setApiBase(getApiBase()), 0);
+    window.addEventListener(API_CHANGE_EVENT, syncApi);
+    return () => {
+      clearTimeout(initId);
+      window.removeEventListener(API_CHANGE_EVENT, syncApi);
+    };
   }, []);
 
   const fetchNodes = useCallback(async () => {
@@ -244,16 +273,22 @@ export default function SubmitWorkloadPage() {
       const list: ClusterNode[] = data.nodes ?? [];
       setNodes(list);
       setNodesError(null);
-      if (list.length > 0 && !singleNodeId) {
-        const firstAlive = list.find((n) => n.status === "ALIVE") ?? list[0];
-        setSingleNodeId(firstAlive.nodeId);
-      }
+      const aliveIds = new Set(
+        list.filter((n) => (n.status || "").toUpperCase() === "ALIVE").map((n) => n.nodeId)
+      );
+      setSingleNodeId((prev) => {
+        if (prev && aliveIds.has(prev)) return prev;
+        const firstAlive = list.find((n) => (n.status || "").toUpperCase() === "ALIVE");
+        return firstAlive ? firstAlive.nodeId : "";
+      });
+      setSubsetNodeIds((prev) => prev.filter((id) => aliveIds.has(id)));
     } catch (e) {
       setNodesError(e instanceof Error ? e.message : "Failed to load nodes");
     }
-  }, [singleNodeId]);
+  }, []);
 
   useEffect(() => {
+    if (!apiBase) return;
     const initId = setTimeout(fetchNodes, 0);
     const id = setInterval(fetchNodes, 2500);
     return () => {
@@ -262,51 +297,68 @@ export default function SubmitWorkloadPage() {
     };
   }, [fetchNodes, apiBase]);
 
-  // Live poll tracked job until terminal
+  // Live poll tracked job until terminal without tearing the interval on state updates
+  const trackedJobId = trackedJob?.jobId ?? null;
+  const trackedJobTerminal = trackedJob ? isTerminalState(trackedJob.state) : true;
+
   useEffect(() => {
-    if (!trackedJob) return;
-    const isTerminal =
-      trackedJob.state === "COMPLETED" ||
-      trackedJob.state === "FAILED" ||
-      trackedJob.state === "PARTIAL_FAILURE";
-    if (isTerminal) return;
+    if (!trackedJobId || trackedJobTerminal) return;
+    let cancelled = false;
 
     const timer = setInterval(async () => {
+      if (cancelled) return;
       setNowMs(Date.now());
       const base = getApiBase();
       try {
         const [jRes, tRes] = await Promise.all([
-          fetch(`${base}/api/v1/jobs/${encodeURIComponent(trackedJob.jobId)}`),
-          fetch(`${base}/api/v1/jobs/${encodeURIComponent(trackedJob.jobId)}/tasks`),
+          fetch(`${base}/api/v1/jobs/${encodeURIComponent(trackedJobId)}`),
+          fetch(`${base}/api/v1/jobs/${encodeURIComponent(trackedJobId)}/tasks`),
         ]);
-        if (jRes.ok) {
-          const j: TrackedJob = await jRes.json();
-          setTrackedJob(j);
-          if (tRes.ok) {
-            setTrackedTasks(await tRes.json());
-          }
-          if (j.state === "COMPLETED" || j.state === "FAILED" || j.state === "PARTIAL_FAILURE") {
-            setRunning(false);
-            if (j.combinedResultJson) {
-              try {
-                const parsed = JSON.parse(j.combinedResultJson);
-                if (parsed.shards || parsed.combined_stdout != null) {
-                  setExecResult({
-                    ok: j.state === "COMPLETED",
-                    jobId: j.jobId,
-                    status: j.state,
-                    executionMode: "CLUSTER_GRPC",
-                    durationMs: parsed.total_duration_ms ?? 0,
-                    stdout: parsed.combined_stdout ?? "",
-                    stderr: "",
-                    sha256: parsed.sha256 ?? "",
-                    shards: parsed.shards ?? [],
-                    aggregatedMetrics: parsed.aggregated_metrics,
-                  });
-                }
-              } catch {
-                // Non-JSON or prime-count result handled in trackedJob card
+        if (cancelled || !jRes.ok) return;
+        const j: TrackedJob = await jRes.json();
+        if (cancelled) return;
+        setTrackedJob(j);
+        if (tRes.ok) {
+          const tasksData = await tRes.json();
+          if (!cancelled) setTrackedTasks(tasksData);
+        }
+        if (isTerminalState(j.state)) {
+          setRunning(false);
+          if (j.combinedResultJson) {
+            try {
+              const parsed = JSON.parse(j.combinedResultJson);
+              if (parsed.shards || parsed.combined_stdout != null || parsed.combined_stderr != null) {
+                const shardList: ShardResult[] = Array.isArray(parsed.shards) ? parsed.shards : [];
+                const shardErrLines = shardList
+                  .map((sh, idx) => {
+                    const parts = [sh.stderr?.trim(), sh.error?.trim()].filter(Boolean);
+                    if (!parts.length) return "";
+                    const label = sh.hostname || sh.node_id || sh.task_id || `shard-${idx}`;
+                    return `[${label}] ${parts.join(" | ")}`;
+                  })
+                  .filter(Boolean);
+                const combinedStderr = [
+                  typeof parsed.combined_stderr === "string" ? parsed.combined_stderr.trim() : "",
+                  ...shardErrLines,
+                ]
+                  .filter(Boolean)
+                  .join("\n");
+
+                setExecResult({
+                  ok: (j.state || "").toUpperCase() === "COMPLETED",
+                  jobId: j.jobId,
+                  status: j.state,
+                  executionMode: "CLUSTER_GRPC",
+                  durationMs: parsed.total_duration_ms ?? 0,
+                  stdout: parsed.combined_stdout ?? "",
+                  stderr: combinedStderr,
+                  sha256: parsed.sha256 ?? "",
+                  shards: shardList,
+                  aggregatedMetrics: parsed.aggregated_metrics,
+                });
               }
+            } catch {
+              // Non-JSON or prime-count result handled in trackedJob card
             }
           }
         }
@@ -315,8 +367,11 @@ export default function SubmitWorkloadPage() {
       }
     }, 500);
 
-    return () => clearInterval(timer);
-  }, [trackedJob]);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [trackedJobId, trackedJobTerminal]);
 
   const aliveNodes = useMemo(
     () => nodes.filter((n) => (n.status || "").toUpperCase() === "ALIVE"),
@@ -353,14 +408,38 @@ export default function SubmitWorkloadPage() {
       const items = Array.from(fileList);
       if (items.length === 0) return;
       const loaded: UploadedFile[] = [];
+      const skipped: string[] = [];
       for (const f of items) {
         const rel =
           (f as File & { webkitRelativePath?: string }).webkitRelativePath &&
           (f as File & { webkitRelativePath?: string }).webkitRelativePath!.length > 0
             ? (f as File & { webkitRelativePath?: string }).webkitRelativePath!
             : f.name;
-        const text = await f.text();
-        loaded.push({ name: rel, content: text, size: f.size });
+        if (f.size > MAX_UPLOAD_FILE_BYTES) {
+          skipped.push(`${rel} (${formatBytes(f.size)})`);
+          continue;
+        }
+        if (/\.jar$/i.test(rel)) {
+          const buf = await f.arrayBuffer();
+          loaded.push({
+            name: rel,
+            content: arrayBufferToBase64(buf),
+            size: f.size,
+            encoding: "base64",
+          });
+        } else {
+          const text = await f.text();
+          loaded.push({ name: rel, content: text, size: f.size, encoding: "utf8" });
+        }
+      }
+      if (skipped.length > 0) {
+        appendLog(
+          `WARNING: Skipped ${skipped.length} file(s) exceeding ${formatBytes(MAX_UPLOAD_FILE_BYTES)} limit: ${skipped.join(", ")}`
+        );
+      }
+      if (loaded.length === 0) {
+        appendLog("ERROR: No files loaded (all selected files exceeded the 10 MB limit).");
+        return;
       }
       setFiles(loaded);
       const preferred =
@@ -369,7 +448,10 @@ export default function SubmitWorkloadPage() {
         setEntrypoint(preferred.name);
         if (!taskName) setTaskName(preferred.name);
       }
-      appendLog(`Loaded ${loaded.length} file(s); selected entrypoint '${preferred?.name ?? ""}'.`);
+      const jarCount = loaded.filter((f) => f.encoding === "base64").length;
+      appendLog(
+        `Loaded ${loaded.length} file(s)${jarCount ? ` (${jarCount} binary .jar base64-encoded)` : ""}; selected entrypoint '${preferred?.name ?? ""}'.`
+      );
     },
     [appendLog, taskName]
   );
@@ -398,6 +480,12 @@ export default function SubmitWorkloadPage() {
     if (targetMode !== "local" && aliveNodes.length === 0) {
       appendLog(
         "ERROR: No ALIVE worker nodes on cluster. Start a worker agent or switch Target Mode to 'Local Controller Host'."
+      );
+      return;
+    }
+    if (targetMode !== "local" && selectedTargets.length === 0) {
+      appendLog(
+        `ERROR: No ALIVE target node selected for mode '${targetMode}'. Select at least one worker node before dispatching.`
       );
       return;
     }
@@ -441,9 +529,28 @@ export default function SubmitWorkloadPage() {
           subTaskCount: shardHint,
           timeoutSeconds: timeoutSec,
           async: asyncMode && targetMode !== "local",
-          files: files.map((f) => ({ name: f.name, content: f.content })),
+          files: files.map((f) => ({
+            name: f.name,
+            content: f.content,
+            ...(f.encoding === "base64" ? { encoding: "base64" } : {}),
+          })),
         }),
       });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        let errMsg = `HTTP ${res.status}`;
+        if (errText) {
+          try {
+            const parsed = JSON.parse(errText);
+            errMsg = parsed.error || parsed.stderr || parsed.message || errMsg;
+          } catch {
+            errMsg = `${errMsg}: ${errText.slice(0, 200)}`;
+          }
+        }
+        setRunning(false);
+        appendLog(`ERROR: ${errMsg}`);
+        return;
+      }
       const data: ExecutionResponse = await res.json();
       setExecResult(data);
 
@@ -495,10 +602,25 @@ export default function SubmitWorkloadPage() {
           payload: { range_start: rangeStart, range_end: rangeEnd },
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        let errMsg = `HTTP ${res.status}`;
+        if (errText) {
+          try {
+            const parsed = JSON.parse(errText);
+            errMsg = parsed.error || parsed.message || errMsg;
+          } catch {
+            errMsg = `${errMsg}: ${errText.slice(0, 200)}`;
+          }
+        }
         setRunning(false);
-        appendLog(`ERROR: ${data.error || `HTTP ${res.status}`}`);
+        appendLog(`ERROR: ${errMsg}`);
+        return;
+      }
+      const data = await res.json();
+      if (!data.ok) {
+        setRunning(false);
+        appendLog(`ERROR: ${data.error || "Job submission rejected"}`);
         return;
       }
       appendLog(
@@ -522,7 +644,11 @@ export default function SubmitWorkloadPage() {
   const handleCancelJob = async (jobId: string) => {
     const base = getApiBase();
     try {
-      await fetch(`${base}/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+      const res = await fetch(`${base}/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+      if (!res.ok) {
+        appendLog(`Failed to cancel job ${jobId}: HTTP ${res.status}`);
+        return;
+      }
       appendLog(`Cancellation sent for job ${jobId}.`);
     } catch {
       appendLog(`Failed to cancel job ${jobId}.`);
@@ -549,13 +675,13 @@ export default function SubmitWorkloadPage() {
             >
               📂 Folder &amp; Script Runner
             </button>
-            <button
-              className={`pill ${tab === "range" ? "active" : ""}`}
-              onClick={() => setTab("range")}
-              type="button"
-            >
-              ⚡ Distributed Compute Job
-            </button>
+              <button
+                className={`pill ${tab === "range" ? "active" : ""}`}
+                onClick={() => setTab("range")}
+                type="button"
+              >
+                🔢 Prime Number Demo
+              </button>
           </div>
         </div>
 
@@ -600,7 +726,7 @@ export default function SubmitWorkloadPage() {
             {nodesError && (
               <div className="alert alert-error" style={{ marginBottom: 12 }}>
                 <span className="alert-icon">⚠️</span>
-                <span>Cannot fetch cluster nodes from {apiBase}: {nodesError}</span>
+                <span>Cannot fetch cluster nodes from {apiBase || "API"}: {nodesError}</span>
               </div>
             )}
             {targetMode === "local" ? (
@@ -611,7 +737,7 @@ export default function SubmitWorkloadPage() {
               <div className="alert alert-warn" style={{ marginBottom: 0 }}>
                 <span className="alert-icon">📡</span>
                 <span>
-                  No ALIVE gRPC worker nodes registered yet on <code>{apiBase}</code>. Start a worker agent or join via the Desktop App, or switch to Local Controller Host.
+                  No ALIVE gRPC worker nodes registered yet on <code>{apiBase || "…"}</code>. Start a worker agent or join via the Desktop App, or switch to Local Controller Host.
                 </span>
               </div>
             ) : (
@@ -648,7 +774,7 @@ export default function SubmitWorkloadPage() {
                         <strong style={{ fontSize: 13, color: "var(--text)" }}>
                           {n.hostname || n.nodeId}
                         </strong>
-                        <span className={`badge ${stateBadge(n.atRisk ? "AT_RISK" : n.status)}`}>
+                        <span className={`node-badge ${stateBadge(n.atRisk ? "AT_RISK" : n.status)}`}>
                           {share ? `${share.pct}% share` : n.status}
                         </span>
                       </div>
@@ -691,7 +817,7 @@ export default function SubmitWorkloadPage() {
             </div>
             <div className="card-body">
               <input
-                ref={folderInputRef}
+                ref={setFolderInputRef}
                 type="file"
                 multiple
                 style={{ display: "none" }}
@@ -867,7 +993,9 @@ export default function SubmitWorkloadPage() {
                       color: "#a7f3d0",
                     }}
                   >
-                    {previewFile.content}
+                    {previewFile.encoding === "base64"
+                      ? `[Binary base64 payload — ${formatBytes(previewFile.size)}]`
+                      : previewFile.content}
                   </pre>
                 </details>
               )}
@@ -907,6 +1035,28 @@ export default function SubmitWorkloadPage() {
               <span className="card-title">2. Submit Distributed Prime-Count Range Job</span>
             </div>
             <div className="card-body">
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+                {[
+                  { label: "100K (4 shards)", start: 2, end: 100_000, shards: 4 },
+                  { label: "500K (4 shards)", start: 2, end: 500_000, shards: 4 },
+                  { label: "1M (6 shards)", start: 2, end: 1_000_000, shards: 6 },
+                  { label: "5M (8 shards)", start: 2, end: 5_000_000, shards: 8 },
+                  { label: "10M (12 shards)", start: 2, end: 10_000_000, shards: 12 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className="pill"
+                    onClick={() => {
+                      setRangeStart(preset.start);
+                      setRangeEnd(preset.end);
+                      setRangeSubTasks(preset.shards);
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
               <div
                 style={{
                   display: "grid",
@@ -1002,8 +1152,8 @@ export default function SubmitWorkloadPage() {
                 Live Job: <code>{trackedJob.jobId}</code> ({trackedJob.kind})
               </span>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span className={`badge ${stateBadge(trackedJob.state)}`}>{trackedJob.state}</span>
-                {trackedJob.state === "RUNNING" && (
+                <span className={`node-badge ${stateBadge(trackedJob.state)}`}>{trackedJob.state}</span>
+                {["PENDING", "QUEUED", "RUNNING"].includes((trackedJob.state || "").toUpperCase()) && (
                   <button
                     type="button"
                     className="btn-ghost"
@@ -1041,7 +1191,7 @@ export default function SubmitWorkloadPage() {
                             <td className="mono">{t.taskId}</td>
                             <td className="mono">{t.assignedNodeId || "QUEUED"}</td>
                             <td>
-                              <span className={`badge ${stateBadge(t.state)}`}>{t.state}</span>
+                              <span className={`node-badge ${stateBadge(t.state)}`}>{t.state}</span>
                             </td>
                             <td>{t.attempt}</td>
                             <td className="mono">{formatDuration(dur)}</td>
@@ -1068,7 +1218,7 @@ export default function SubmitWorkloadPage() {
               <span className="card-title">
                 Cluster Output Summary ({execResult.executionMode || "CLUSTER"})
               </span>
-              <span className={`badge ${stateBadge(execResult.status || (execResult.ok ? "COMPLETED" : "FAILED"))}`}>
+              <span className={`node-badge ${stateBadge(execResult.status || (execResult.ok ? "COMPLETED" : "FAILED"))}`}>
                 {execResult.status || (execResult.ok ? "COMPLETED" : "FAILED")} •{" "}
                 {formatDuration(execResult.durationMs || 0)}
               </span>
@@ -1108,7 +1258,7 @@ export default function SubmitWorkloadPage() {
                           </td>
                           <td className="mono">{formatDuration(s.duration_ms || 0)}</td>
                           <td>
-                            <span className={`badge ${stateBadge(s.state || "COMPLETED")}`}>
+                            <span className={`node-badge ${stateBadge(s.state || "COMPLETED")}`}>
                               {s.state || "COMPLETED"}
                             </span>
                           </td>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { Shell } from "@/components/Shell";
 import { API_CHANGE_EVENT, getApiBase } from "@/lib/utils";
 
@@ -11,16 +11,17 @@ interface Task {
   error: string;
 }
 
-interface TaskStats { queued: number; running: number; completed: number; failed: number; }
+interface TaskStats { queued: number; dispatched?: number; running: number; completed: number; failed: number; cancelled?: number; }
 
-const STATE_FILTERS = ["", "QUEUED", "DISPATCHED", "RUNNING", "COMPLETED", "FAILED", "MIGRATING"];
+const STATE_FILTERS = ["", "QUEUED", "DISPATCHED", "RUNNING", "COMPLETED", "FAILED", "MIGRATING", "CANCELLED"];
 
 function badgeClass(state: string) {
   const map: Record<string, string> = {
     COMPLETED: "badge-completed", RUNNING: "badge-running", DISPATCHED: "badge-running",
-    QUEUED: "badge-queued", FAILED: "badge-failed", MIGRATING: "badge-risk", PENDING: "badge-pending",
+    QUEUED: "badge-queued", FAILED: "badge-failed", CANCELLED: "badge-failed",
+    MIGRATING: "badge-risk", PENDING: "badge-pending",
   };
-  return `node-badge ${map[state] ?? "badge-info"}`;
+  return `node-badge ${map[(state || "").toUpperCase()] ?? "badge-info"}`;
 }
 
 function fmtDuration(ms: number) {
@@ -43,32 +44,52 @@ export default function TasksPage() {
   const [pages, setPages]     = useState(1);
   const [filter, setFilter]   = useState("");
   const [loading, setLoading] = useState(true);
-  const [nowMs, setNowMs]     = useState<number>(() => Date.now());
+  const [error, setError]     = useState<string | null>(null);
+  const [nowMs, setNowMs]     = useState<number>(0);
+  const hasLoadedRef          = useRef(false);
 
-  const fetch_ = useCallback(async () => {
-    setLoading(true);
+  const fetch_ = useCallback(async (isBackground = false) => {
+    if (!isBackground && !hasLoadedRef.current) setLoading(true);
     const api = getApiBase();
     try {
       const [tRes, sRes] = await Promise.all([
         fetch(`${api}/api/v1/tasks?page=${page}&size=40${filter ? `&state=${filter}` : ""}`),
         fetch(`${api}/api/v1/tasks/stats`),
       ]);
-      if (tRes.ok) {
-        const d = await tRes.json();
-        setTasks(d.tasks ?? []); setTotal(d.total ?? 0); setPages(d.totalPages ?? 1);
+      if (!tRes.ok || !sRes.ok) {
+        throw new Error(`HTTP tasks=${tRes.status} stats=${sRes.status}`);
       }
-      if (sRes.ok) setStats(await sRes.json());
-    } finally { setLoading(false); }
+      const d = await tRes.json();
+      setTasks(d.tasks ?? []);
+      setTotal(d.total ?? 0);
+      setPages(d.totalPages ?? 1);
+      setStats(await sRes.json());
+      setError(null);
+      hasLoadedRef.current = true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load tasks");
+    } finally {
+      setLoading(false);
+    }
   }, [page, filter]);
 
   useEffect(() => {
-    const initId = setTimeout(fetch_, 0);
+    const initId = setTimeout(() => {
+      setNowMs(Date.now());
+      fetch_(false);
+    }, 0);
+    const pollId = setInterval(() => fetch_(true), 3000);
     const tickId = setInterval(() => setNowMs(Date.now()), 1000);
-    window.addEventListener(API_CHANGE_EVENT, fetch_);
+    const onApi = () => {
+      hasLoadedRef.current = false;
+      fetch_(false);
+    };
+    window.addEventListener(API_CHANGE_EVENT, onApi);
     return () => {
       clearTimeout(initId);
+      clearInterval(pollId);
       clearInterval(tickId);
-      window.removeEventListener(API_CHANGE_EVENT, fetch_);
+      window.removeEventListener(API_CHANGE_EVENT, onApi);
     };
   }, [fetch_]);
 
@@ -80,12 +101,19 @@ export default function TasksPage() {
           <p className="page-sub">All distributed tasks across the cluster.</p>
         </div>
 
+        {error && (
+          <div className="alert alert-error">
+            <span className="alert-icon">⚠</span>
+            <span>Failed to fetch tasks — {error}</span>
+          </div>
+        )}
+
         {/* Stat tiles */}
         {stats && (
           <div className="stat-grid" style={{ marginBottom: 20 }}>
             {[
               { label: "Queued",    value: stats.queued,    state: "QUEUED",    color: "var(--primary2)" },
-              { label: "Running",   value: stats.running,   state: "RUNNING",   color: "var(--cyan)" },
+              { label: "Active",    value: (stats.running ?? 0) + (stats.dispatched ?? 0), state: "RUNNING", color: "var(--cyan)" },
               { label: "Completed", value: stats.completed, state: "COMPLETED", color: "var(--green)" },
               { label: "Failed",    value: stats.failed,    state: "FAILED",    color: "var(--red)" },
             ].map(({ label, value, state, color }) => (
@@ -130,8 +158,8 @@ export default function TasksPage() {
           ) : tasks.length === 0 ? (
             <div className="empty-state">
               <div className="empty-icon">⚡</div>
-              <div className="empty-text">No tasks found</div>
-              <div className="empty-sub">Submit a job to create tasks.</div>
+              <div className="empty-text">{error ? "Unable to display tasks" : "No tasks found"}</div>
+              <div className="empty-sub">{error ? "Resolve the API error above and retry." : "Submit a job to create tasks."}</div>
             </div>
           ) : (
             <>
@@ -151,10 +179,20 @@ export default function TasksPage() {
                         : t.dispatchedAtMs ? Math.max(0, nowMs - t.dispatchedAtMs) : 0;
                       return (
                         <tr key={t.taskId}>
-                          <td><span className="mono">{t.taskId.slice(0, 16)}…</span></td>
+                          <td>
+                            <span className="mono" title={t.taskId}>
+                              {t.taskId.length > 16 ? `${t.taskId.slice(0, 16)}…` : t.taskId}
+                            </span>
+                          </td>
                           <td><span style={{ fontSize: 12, background: "var(--bg2)", padding: "2px 8px", borderRadius: 6 }}>{t.kind}</span></td>
                           <td><span className={badgeClass(t.state)}>{t.state}</span></td>
-                          <td><span className="mono" style={{ fontSize: 10 }}>{t.assignedNodeId ? t.assignedNodeId.slice(0, 12) + "…" : "—"}</span></td>
+                          <td>
+                            <span className="mono" style={{ fontSize: 10 }} title={t.assignedNodeId || undefined}>
+                              {t.assignedNodeId
+                                ? (t.assignedNodeId.length > 12 ? `${t.assignedNodeId.slice(0, 12)}…` : t.assignedNodeId)
+                                : "—"}
+                            </span>
+                          </td>
                           <td style={{ color: "var(--text3)" }}>{fmtTime(t.createdAtMs)}</td>
                           <td style={{ color: "var(--text3)" }}>{fmtDuration(dur)}</td>
                           <td style={{ color: "var(--text3)" }}>{t.attempt}</td>

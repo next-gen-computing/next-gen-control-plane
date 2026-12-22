@@ -19,12 +19,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [apiOk, setApiOk] = useState<boolean | null>(null);
   const [showErrorModal, setShowErrorModal] = useState(false);
-  const [apiBase, setApiBaseState] = useState<string>(() => getApiBase());
+  const [apiBase, setApiBaseState] = useState<string>("");
   const [editingEndpoint, setEditingEndpoint] = useState(false);
-  const [draftUrl, setDraftUrl] = useState<string>(() => getApiBase());
+  const [draftUrl, setDraftUrl] = useState<string>("");
 
   const checkHealth = useCallback((base: string) => {
-    fetch(`${base}/api/v1/health`, { signal: AbortSignal.timeout(3000) })
+    if (!base) return;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3000);
+    fetch(`${base}/api/v1/health`, { signal: controller.signal })
       .then((res) => {
         if (res.ok) {
           setApiOk(true);
@@ -35,6 +38,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {
         setApiOk(false);
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
       });
   }, []);
 
@@ -92,7 +98,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
         <div className="sidebar-footer">
           <div
-            className="conn-pill"
+            className="conn-status"
             onClick={() => {
               if (apiOk === false) setShowErrorModal(true);
               else setEditingEndpoint((prev) => !prev);
@@ -133,9 +139,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
             }}
-            title={`Active Control Plane: ${apiBase}`}
+            title={apiBase ? `Active Control Plane: ${apiBase}` : "Resolving Control Plane endpoint…"}
           >
-            🌐 {apiBase}
+            <span aria-hidden="true">🌐</span> {apiBase || "Resolving…"}
           </button>
 
           {editingEndpoint && (

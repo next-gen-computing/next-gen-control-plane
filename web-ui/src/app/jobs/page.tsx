@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { Shell } from "@/components/Shell";
 import { API_CHANGE_EVENT, getApiBase } from "@/lib/utils";
 
@@ -13,9 +13,10 @@ interface Job {
 function badgeClass(state: string) {
   const m: Record<string,string> = {
     RUNNING:"badge-running", COMPLETED:"badge-completed",
-    FAILED:"badge-failed",   PENDING:"badge-pending", QUEUED:"badge-queued",
+    FAILED:"badge-failed", CANCELLED:"badge-failed",
+    PARTIAL_FAILURE:"badge-risk", PENDING:"badge-pending", QUEUED:"badge-queued",
   };
-  return `node-badge ${m[state] ?? "badge-info"}`;
+  return `node-badge ${m[(state || "").toUpperCase()] ?? "badge-info"}`;
 }
 
 function fmtDuration(ms: number) {
@@ -26,7 +27,7 @@ function fmtDuration(ms: number) {
   return `${(ms/3600000).toFixed(1)}h`;
 }
 
-const STATES = ["", "PENDING", "RUNNING", "COMPLETED", "FAILED"];
+const STATES = ["", "PENDING", "RUNNING", "COMPLETED", "FAILED", "PARTIAL_FAILURE", "CANCELLED"];
 
 export default function JobsPage() {
   const [jobs, setJobs]       = useState<Job[]>([]);
@@ -35,23 +36,39 @@ export default function JobsPage() {
   const [pages, setPages]     = useState(1);
   const [filter, setFilter]   = useState("");
   const [loading, setLoading] = useState(true);
+  const [error, setError]     = useState<string | null>(null);
+  const hasLoadedRef          = useRef(false);
 
-  const fetch_ = useCallback(async () => {
-    setLoading(true);
+  const fetch_ = useCallback(async (isBackground = false) => {
+    if (!isBackground && !hasLoadedRef.current) setLoading(true);
     try {
       const res = await fetch(`${getApiBase()}/api/v1/jobs?page=${page}&size=40${filter ? `&state=${filter}` : ""}`);
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = await res.json();
-      setJobs(d.jobs ?? []); setTotal(d.total ?? 0); setPages(d.totalPages ?? 1);
-    } finally { setLoading(false); }
+      setJobs(d.jobs ?? []);
+      setTotal(d.total ?? 0);
+      setPages(d.totalPages ?? 1);
+      setError(null);
+      hasLoadedRef.current = true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load jobs");
+    } finally {
+      setLoading(false);
+    }
   }, [page, filter]);
 
   useEffect(() => {
-    const initId = setTimeout(fetch_, 0);
-    window.addEventListener(API_CHANGE_EVENT, fetch_);
+    const initId = setTimeout(() => fetch_(false), 0);
+    const id = setInterval(() => fetch_(true), 3000);
+    const onApi = () => {
+      hasLoadedRef.current = false;
+      fetch_(false);
+    };
+    window.addEventListener(API_CHANGE_EVENT, onApi);
     return () => {
       clearTimeout(initId);
-      window.removeEventListener(API_CHANGE_EVENT, fetch_);
+      clearInterval(id);
+      window.removeEventListener(API_CHANGE_EVENT, onApi);
     };
   }, [fetch_]);
 
@@ -62,6 +79,13 @@ export default function JobsPage() {
           <h1 className="page-title">Jobs</h1>
           <p className="page-sub">Submitted jobs — each contains one or more distributed tasks.</p>
         </div>
+
+        {error && (
+          <div className="alert alert-error">
+            <span className="alert-icon">⚠</span>
+            <span>Failed to fetch jobs — {error}</span>
+          </div>
+        )}
 
         {/* Filters */}
         <div className="filter-row">
@@ -91,8 +115,8 @@ export default function JobsPage() {
           ) : jobs.length === 0 ? (
             <div className="empty-state">
               <div className="empty-icon">◈</div>
-              <div className="empty-text">No jobs found</div>
-              <div className="empty-sub">Jobs appear when tasks are grouped and submitted.</div>
+              <div className="empty-text">{error ? "Unable to display jobs" : "No jobs found"}</div>
+              <div className="empty-sub">{error ? "Resolve the API error above and retry." : "Jobs appear when tasks are grouped and submitted."}</div>
             </div>
           ) : (
             <>
@@ -108,7 +132,11 @@ export default function JobsPage() {
                   <tbody>
                     {jobs.map(job => (
                       <tr key={job.jobId}>
-                        <td><span className="mono">{job.jobId.slice(0, 20)}…</span></td>
+                        <td>
+                          <span className="mono" title={job.jobId}>
+                            {job.jobId.length > 20 ? `${job.jobId.slice(0, 20)}…` : job.jobId}
+                          </span>
+                        </td>
                         <td>
                           <span style={{ fontSize: 12, background: "var(--bg2)", padding: "2px 8px", borderRadius: 6 }}>
                             {job.kind}

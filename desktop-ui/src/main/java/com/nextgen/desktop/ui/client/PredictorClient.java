@@ -6,6 +6,7 @@ import io.grpc.ManagedChannel;
 import io.grpc.StatusRuntimeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.util.concurrent.TimeUnit;
 
 /**
  * gRPC client stub for PredictorService.
@@ -30,12 +31,16 @@ public class PredictorClient {
                     .setCpu(cpu)
                     .setMemory(memory)
                     .build();
-            ControlPlaneProto.PredictionResponse response = blockingStub.getPrediction(request);
-            return new PredictionResult(
-                    response.getPredictedLoad(),
-                    response.getFailureProbability(),
-                    response.getRecommendation()
-            );
+            ControlPlaneProto.PredictionResponse response = blockingStub
+                    .withDeadlineAfter(2, TimeUnit.SECONDS)
+                    .getPrediction(request);
+            float predLoad = Float.isFinite(response.getPredictedLoad()) ? response.getPredictedLoad() : -1f;
+            float failProb = Float.isFinite(response.getFailureProbability())
+                    ? Math.max(0f, Math.min(1f, response.getFailureProbability())) : -1f;
+            if (failProb < 0f) {
+                return PredictionResult.unavailable();
+            }
+            return new PredictionResult(predLoad, failProb, response.getRecommendation());
         } catch (StatusRuntimeException e) {
             LOG.debug("Predictor service unavailable for node {}: {}", nodeId, e.getStatus().getDescription());
             return PredictionResult.unavailable();

@@ -109,8 +109,8 @@ public class TopologyController {
         ));
         response.put("nodes", annotatedNodes);
         response.put("joinInstructions", Map.of(
-                "sameLaptop", "java -jar desktop-ui.jar --role=node --control-plane=127.0.0.1:50051",
-                "differentLaptop", "java -jar desktop-ui.jar --role=node --control-plane=" + primaryIp + ":50051"
+                "sameLaptop", "ROLE=agent CONTROL_PLANE_HOST=127.0.0.1 CONTROL_PLANE_PORT=50051 TLS_ENABLED=false java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar",
+                "differentLaptop", "ROLE=agent CONTROL_PLANE_HOST=" + primaryIp + " CONTROL_PLANE_PORT=50051 TLS_ENABLED=false java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar"
         ));
 
         return ResponseEntity.ok(response);

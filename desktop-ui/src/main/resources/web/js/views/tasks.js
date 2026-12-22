@@ -988,16 +988,22 @@ if __name__ == '__main__':
                 headers: { 'Content-Type': 'application/json' },
                 body:    JSON.stringify({ rangeStart, rangeEnd, ...extra }),
             })
-            .then(r => r.json())
-            .then(res => {
-                if (res.ok || res.id) {
-                    clearWarning(warnEl);
+            .then(async r => ({ ok: r.ok, body: await r.json().catch(() => ({})) }))
+            .then(({ ok, body: res }) => {
+                const created = res.task || res.job;
+                if (ok && (created || res.ok || res.id)) {
+                    if (res.noHealthyNodeWarning) {
+                        showWarning(warnEl, res.noHealthyNodeWarning, 'warn');
+                    } else {
+                        clearWarning(warnEl);
+                    }
+                    const createdId = (created && created.id) || res.id || ('task-' + Date.now());
                     if (window.NG && window.NG.networkCanvas && window.NG.networkCanvas.dispatchTask) {
                         const count = extra && extra.subTaskCount ? extra.subTaskCount : 1;
                         for (let k = 0; k < count; k++) {
                             setTimeout(() => {
                                 window.NG.networkCanvas.dispatchTask({
-                                    id: res.id || 'task-' + Date.now(),
+                                    id: createdId,
                                     label: count > 1 ? `Split [${k+1}/${count}]` : `Task [${rangeStart}..${rangeEnd}]`
                                 });
                             }, k * 350);

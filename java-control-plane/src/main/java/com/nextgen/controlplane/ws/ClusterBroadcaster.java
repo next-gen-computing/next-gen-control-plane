@@ -12,6 +12,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -72,14 +73,14 @@ public class ClusterBroadcaster {
                     .mapToDouble(NodeRecord::getMemoryUsage)
                     .average().orElse(-1);
 
-            messaging.convertAndSend("/topic/cluster", Map.of(
-                    "totalNodes",    nodes.size(),
-                    "healthyNodes",  alive,
-                    "offlineNodes",  nodes.size() - alive,
-                    "avgCpuUsage",   avgCpu < 0 ? null : avgCpu,
-                    "avgMemoryUsage", avgMem < 0 ? null : avgMem,
-                    "timestamp",     now
-            ));
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("totalNodes",     nodes.size());
+            summary.put("healthyNodes",   alive);
+            summary.put("offlineNodes",   nodes.size() - alive);
+            summary.put("avgCpuUsage",    avgCpu < 0 ? null : avgCpu);
+            summary.put("avgMemoryUsage", avgMem < 0 ? null : avgMem);
+            summary.put("timestamp",      now);
+            messaging.convertAndSend("/topic/cluster", summary);
         } catch (Exception e) {
             LOG.debug("WebSocket broadcast error (non-fatal): {}", e.getMessage());
         }
@@ -110,18 +111,18 @@ public class ClusterBroadcaster {
 
     // ── Helpers ──────────────────────────────────────────────────────────────
     private static Map<String, Object> toNodeMap(NodeRecord n, long now) {
-        return Map.ofEntries(
-                Map.entry("id",            n.getNodeId()),
-                Map.entry("name",          n.getHostname()),
-                Map.entry("ip",            n.getIp()),
-                Map.entry("status",        n.getStatusName()),
-                Map.entry("cpuUsage",      n.isCpuStale() ? null : n.getCpuUsage()),
-                Map.entry("memoryUsage",   n.isMemoryStale() ? null : n.getMemoryUsage()),
-                Map.entry("cpuStale",      n.isCpuStale()),
-                Map.entry("memoryStale",   n.isMemoryStale()),
-                Map.entry("cpuCores",      n.getCapabilities().getCpuCores()),
-                Map.entry("totalMemoryBytes", n.getCapabilities().getTotalMemoryBytes()),
-                Map.entry("heartbeatAgeMs", now - n.getLastHeartbeatMillis())
-        );
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id",               n.getNodeId());
+        map.put("name",             n.getHostname());
+        map.put("ip",               n.getIp());
+        map.put("status",           n.getStatusName());
+        map.put("cpuUsage",         n.isCpuStale() ? null : n.getCpuUsage());
+        map.put("memoryUsage",      n.isMemoryStale() ? null : n.getMemoryUsage());
+        map.put("cpuStale",         n.isCpuStale());
+        map.put("memoryStale",      n.isMemoryStale());
+        map.put("cpuCores",         n.getCapabilities().getCpuCores());
+        map.put("totalMemoryBytes", n.getCapabilities().getTotalMemoryBytes());
+        map.put("heartbeatAgeMs",   now - n.getLastHeartbeatMillis());
+        return map;
     }
 }

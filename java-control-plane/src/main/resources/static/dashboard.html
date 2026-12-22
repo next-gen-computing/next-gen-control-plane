@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — Next-Gen Control Plane</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+  <link rel="stylesheet" href="/css/console.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <main>
+    <div id="joinRequestAlertBanner" class="join-banner">
+      <div>
+        <div style="font-weight:700; font-size:0.92rem;">📡 Nearby Node Join Request Pending Approval</div>
+        <div id="bannerRequestSub" style="font-size:0.78rem; color:#94a3b8;">Waiting for hardware details...</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="bannerApproveBtn" class="btn btn-success btn-sm">Approve &amp; Join</button>
+        <button id="bannerRejectBtn" class="btn btn-danger btn-sm">Decline</button>
+        <a href="/scanner" class="btn btn-sm">Open Scanner</a>
+      </div>
+    </div>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-title"><span>Active Nodes</span><span style="color:var(--green);">●</span></div>
+        <div id="kpiAliveNodes" class="kpi-value">0 / 0</div>
+        <div id="kpiNodeSub" class="kpi-sub">0 local, 0 remote registered</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title"><span>Cluster CPU Load</span><span style="color:var(--cyan);">⚡</span></div>
+        <div id="kpiAvgCpu" class="kpi-value">n/a</div>
+        <div class="kpi-sub">Real OS telemetry across live nodes</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title"><span>Cluster Memory</span><span style="color:var(--purple);">📊</span></div>
+        <div id="kpiAvgMem" class="kpi-value">n/a</div>
+        <div class="kpi-sub">Reported RAM usage across live nodes</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title"><span>Predictor Loop</span><span style="color:var(--amber);">🧠</span></div>
+        <div class="kpi-value" style="font-size:1.3rem; color:var(--green);">4.0s Cycle</div>
+        <div class="kpi-sub">Proactive risk &amp; failover monitoring</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title"><span>gRPC Transport</span><span style="color:var(--cyan);">🔒</span></div>
+        <div id="kpiGrpcPort" class="kpi-value" style="font-size:1.4rem;">:50051</div>
+        <div class="kpi-sub">Outbound-only worker channels</div>
+      </div>
+    </section>
+
+    <section class="viewport-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>🌐 3D Distributed Cluster Topology</span>
+            <span id="canvasModeBadge" class="status-badge status-warn">Standby</span>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="resetCamBtn" class="btn btn-sm">Reset Angle</button>
+            <button id="toggleWireBtn" class="btn btn-sm">Grid On/Off</button>
+            <button id="refreshBtn" class="btn btn-sm">Refresh</button>
+            <a href="/scanner" class="btn btn-sm btn-success">Connect Nodes</a>
+          </div>
+        </div>
+        <div class="canvas-container">
+          <canvas id="clusterCanvas"></canvas>
+          <div class="canvas-overlay-stats">
+            <div>ORBIT: <span id="orbitAngleText" style="color:#fff;">0°</span></div>
+            <div>STATUS: <span id="orbitStatusText" style="color:var(--amber);">STANDBY</span></div>
+            <div>NODES: <span id="orbitNodeCount" style="color:var(--cyan);">0</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="panel-header" style="margin-bottom:0;">
+          <div class="panel-title"><span>🎯 Control Plane Inspector</span></div>
+          <span class="status-badge status-alive">LEADER</span>
+        </div>
+
+        <div class="inset-card">
+          <div class="meter-group">
+            <div class="meter-label">
+              <span>JVM Heap Usage</span>
+              <span id="inspectHeapText">n/a</span>
+            </div>
+            <div class="meter-bar"><div id="inspectHeapBar" class="meter-fill green" style="width:0%;"></div></div>
+          </div>
+          <div class="meter-group" style="margin-bottom:8px;">
+            <div class="meter-label">
+              <span>Average Node CPU</span>
+              <span id="inspectCpuText">n/a</span>
+            </div>
+            <div class="meter-bar"><div id="inspectCpuBar" class="meter-fill" style="width:0%;"></div></div>
+          </div>
+          <div style="font-size:0.75rem; color:var(--text-muted); line-height:1.65;">
+            <div>• <b>Server Host IP:</b> <span id="inspectServerIp" class="code-badge">detecting...</span></div>
+            <div>• <b>gRPC Endpoint:</b> <span class="code-badge">:50051</span></div>
+            <div>• <b>Web Console:</b> <span class="code-badge">:8080/dashboard</span></div>
+          </div>
+        </div>
+
+        <div class="inset-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <span style="font-size:0.86rem; font-weight:700;">🔢 Quick Distributed Prime Demo</span>
+            <a href="/prime" style="font-size:0.73rem; color:var(--cyan); text-decoration:none;">Full Page →</a>
+          </div>
+          <div class="pill-row" style="margin-bottom:10px;">
+            <button type="button" class="preset-pill" data-end="100000" data-shards="4">100K</button>
+            <button type="button" class="preset-pill" data-end="500000" data-shards="4">500K</button>
+            <button type="button" class="preset-pill" data-end="1000000" data-shards="6">1M</button>
+            <button type="button" class="preset-pill" data-end="5000000" data-shards="8">5M</button>
+          </div>
+          <div class="form-row" style="grid-template-columns:1fr 1fr 0.7fr; gap:8px;">
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="form-label" for="qStart">Start</label>
+              <input id="qStart" type="number" class="form-input" value="2" min="2">
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="form-label" for="qEnd">End (excl.)</label>
+              <input id="qEnd" type="number" class="form-input" value="100000" min="3">
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="form-label" for="qShards">Shards</label>
+              <input id="qShards" type="number" class="form-input" value="4" min="1" max="64">
+            </div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button id="qPrimeRunBtn" class="btn btn-primary" style="flex:1; justify-content:center;">Run on Cluster</button>
+            <button id="qPrimeCancelBtn" class="btn btn-danger btn-sm" style="display:none;">Cancel</button>
+          </div>
+          <div id="qPrimeStatus" style="margin-top:8px; font-size:0.76rem; color:var(--text-muted); font-family:var(--font-mono); line-height:1.45;">
+            Dispatches a real gRPC <span class="code-badge">PRIME_COUNT_RANGE</span> job via <span class="code-badge">/api/v1/jobs/submit</span>.
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <a href="/workloads" class="btn" style="justify-content:center;">📂 Custom Workloads</a>
+          <a href="/nodes" class="btn" style="justify-content:center;">💻 View Node Fleet</a>
+          <a href="/scanner" class="btn" style="justify-content:center;">📡 3D Radar Scanner</a>
+          <a href="/logs" class="btn" style="justify-content:center;">📜 Audit Logs</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><span>🏆 Recent Distributed Jobs</span></div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <span id="jobsCountLabel" style="font-size:0.78rem; color:var(--text-muted);">0 jobs</span>
+          <a href="/prime" class="btn btn-sm">Open Prime Demo</a>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Job ID</th>
+              <th>Kind</th>
+              <th>State</th>
+              <th>Sub-tasks</th>
+              <th>Combined Result</th>
+            </tr>
+          </thead>
+          <tbody id="recentJobsBody">
+            <tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:20px;">No jobs submitted yet. Use Quick Distributed Prime Demo above or visit <a href="/prime" style="color:var(--cyan);">/prime</a>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/console-common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      NGConsole.initPage('dashboard');
+
+      let nodesList = [];
+      let rotationAngle = 0;
+      let isDragging = false;
+      let lastMouseX = 0;
+      let showGrid = true;
+      let activeJobId = null;
+      let activePollTimer = null;
+
+      const canvas = document.getElementById('clusterCanvas');
+      const ctx = canvas.getContext('2d');
+
+      function resizeCanvas() {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      canvas.addEventListener('mousedown', (e) => { isDragging = true; lastMouseX = e.clientX; });
+      window.addEventListener('mouseup', () => { isDragging = false; });
+      window.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        rotationAngle += (e.clientX - lastMouseX) * 0.008;
+        lastMouseX = e.clientX;
+      });
+
+      document.getElementById('resetCamBtn').addEventListener('click', () => { rotationAngle = 0; });
+      document.getElementById('toggleWireBtn').addEventListener('click', () => { showGrid = !showGrid; });
+
+      function drawRack(x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        const rw = 64, rh = 86;
+        ctx.beginPath();
+        ctx.ellipse(0, rh / 2 + 8, 30, 8, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.55)';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.roundRect(-rw / 2, -rh / 2, rw, rh, 4);
+        ctx.fillStyle = '#080e1c';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(rw / 2, -rh / 2);
+        ctx.lineTo(rw / 2 + 14, -rh / 2 - 10);
+        ctx.lineTo(rw / 2 + 14, rh / 2 - 10);
+        ctx.lineTo(rw / 2, rh / 2);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.1)';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(-rw / 2, -rh / 2);
+        ctx.lineTo(-rw / 2 + 14, -rh / 2 - 10);
+        ctx.lineTo(rw / 2 + 14, -rh / 2 - 10);
+        ctx.lineTo(rw / 2, -rh / 2);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+        ctx.fill();
+
+        for (let u = 0; u < 5; u++) {
+          const uy = -rh / 2 + 9 + u * 14;
+          ctx.fillStyle = '#0d1729';
+          ctx.fillRect(-rw / 2 + 5, uy, rw - 10, 10);
+          ctx.beginPath();
+          ctx.arc(-rw / 2 + 10, uy + 5, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = Math.sin(Date.now() * 0.006 + u) > -0.2 ? '#10b981' : '#0f3f33';
+          ctx.fill();
+          const bw = (rw - 26) * (0.35 + 0.4 * Math.abs(Math.sin(Date.now() * 0.003 + u)));
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+          ctx.fillRect(-rw / 2 + 17, uy + 3, bw, 4);
+        }
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('CONTROL PLANE', 0, rh / 2 + 18);
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = '9px monospace';
+        ctx.fillText('gRPC :50051', 0, rh / 2 + 30);
+        ctx.restore();
+      }
+
+      function renderScene() {
+        const w = canvas.parentElement.clientWidth;
+        const h = canvas.parentElement.clientHeight;
+        ctx.clearRect(0, 0, w, h);
+        const cx = w / 2;
+        const cy = h / 2 - 8;
+
+        if (showGrid) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.05)';
+          ctx.lineWidth = 1;
+          for (let x = -12; x <= 12; x++) {
+            ctx.beginPath();
+            ctx.moveTo(cx + x * 36, cy + 80);
+            ctx.lineTo(cx + x * 78, h);
+            ctx.stroke();
+          }
+          for (let y = 0; y <= 6; y++) {
+            const py = cy + 80 + y * 24;
+            ctx.beginPath();
+            ctx.moveTo(0, py);
+            ctx.lineTo(w, py);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        const alive = nodesList.filter(n => !NGConsole.isDeadNode(n));
+        const dead = nodesList.filter(n => NGConsole.isDeadNode(n));
+
+        if (!isDragging && alive.length > 0) rotationAngle += 0.0022;
+        document.getElementById('orbitAngleText').textContent = alive.length > 0 ? Math.round((rotationAngle * 180 / Math.PI) % 360) + '°' : '0° (IDLE)';
+        document.getElementById('orbitNodeCount').textContent = String(nodesList.length);
+        const statusEl = document.getElementById('orbitStatusText');
+        if (nodesList.length === 0) {
+          statusEl.textContent = 'NO WORKERS CONNECTED';
+          statusEl.style.color = 'var(--amber)';
+        } else if (dead.length > 0) {
+          statusEl.textContent = `DEGRADED (${dead.length} DEAD)`;
+          statusEl.style.color = 'var(--red)';
+        } else {
+          statusEl.textContent = 'ALL HEALTHY';
+          statusEl.style.color = 'var(--green)';
+        }
+
+        ctx.save();
+        ctx.strokeStyle = alive.length > 0 ? 'rgba(56, 189, 248, 0.14)' : 'rgba(255,255,255,0.05)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, w * 0.34, h * 0.27, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        const items = [];
+        alive.forEach((n, i) => {
+          const theta = rotationAngle + (i / Math.max(1, alive.length)) * Math.PI * 2;
+          items.push({ n, x: cx + Math.cos(theta) * w * 0.34, y: cy + Math.sin(theta) * h * 0.27, z: Math.sin(theta), dead: false });
+        });
+        dead.forEach((n, i) => {
+          const sx = (i % 2 === 0 ? -1 : 1) * w * 0.36;
+          items.push({ n, x: cx + sx, y: cy + h * 0.30, z: 0.1, dead: true });
+        });
+        items.sort((a, b) => a.z - b.z);
+
+        const drawNode = (item) => {
+          ctx.save();
+          if (item.dead) {
+            ctx.setLineDash([6, 5]);
+            ctx.strokeStyle = 'rgba(239,68,68,0.6)';
+          } else {
+            ctx.strokeStyle = item.n.isLocal ? 'rgba(59,130,246,0.3)' : 'rgba(16,185,129,0.35)';
+          }
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(item.x, item.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.translate(item.x, item.y);
+          ctx.fillStyle = item.dead ? '#1f0b10' : '#0f172a';
+          ctx.strokeStyle = item.dead ? '#ef4444' : (item.n.isLocal ? '#3b82f6' : '#10b981');
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(-22, -16, 44, 28, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = item.dead ? '#ef4444' : '#f8fafc';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(item.n.hostname || item.n.nodeId, 0, 26);
+          ctx.fillStyle = item.dead ? '#f87171' : '#94a3b8';
+          ctx.font = '9px monospace';
+          ctx.fillText(item.dead ? 'OFFLINE' : (item.n.ip || ''), 0, 38);
+          ctx.restore();
+        };
+
+        items.filter(p => p.z < 0).forEach(drawNode);
+        drawRack(cx, cy);
+        if (nodesList.length === 0) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(148,163,184,0.75)';
+          ctx.font = '12px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('STANDBY — Connect worker nodes via /scanner to populate live topology', cx, cy + 110);
+          ctx.restore();
+        }
+        items.filter(p => p.z >= 0).forEach(drawNode);
+
+        requestAnimationFrame(renderScene);
+      }
+
+      async function fetchTopology() {
+        try {
+          const res = await fetch('/api/v1/topology');
+          if (!res.ok) {
+            NGConsole.setErrorBanner('topology', `HTTP ${res.status}`);
+            return;
+          }
+          NGConsole.setErrorBanner('topology', null);
+          const data = await res.json();
+          nodesList = Array.isArray(data.nodes) ? data.nodes : [];
+          const aliveCount = nodesList.filter(n => !NGConsole.isDeadNode(n)).length;
+          document.getElementById('kpiAliveNodes').textContent = `${aliveCount} / ${nodesList.length}`;
+          document.getElementById('kpiNodeSub').textContent = `${data.localNodeCount || 0} local, ${data.remoteNodeCount || 0} remote registered`;
+          if (data.server && data.server.primaryIp) {
+            document.getElementById('inspectServerIp').textContent = data.server.primaryIp;
+          }
+          const badge = document.getElementById('canvasModeBadge');
+          if (nodesList.length === 0) {
+            badge.className = 'status-badge status-warn';
+            badge.textContent = 'Standby';
+          } else if ((data.remoteNodeCount || 0) > 0) {
+            badge.className = 'status-badge status-remote';
+            badge.textContent = 'Multi-Laptop';
+          } else {
+            badge.className = 'status-badge status-local';
+            badge.textContent = 'Local Cluster';
+          }
+        } catch (err) {
+          NGConsole.setErrorBanner('topology', (err && err.message) || 'API unreachable');
+        }
+      }
+
+      function finiteMetric(val) {
+        if (val == null || val === '') return null;
+        const num = Number(val);
+        return Number.isFinite(num) ? num : null;
+      }
+
+      async function fetchMetrics() {
+        try {
+          const res = await fetch('/api/v1/metrics/summary');
+          if (!res.ok) {
+            NGConsole.setErrorBanner('metrics', `HTTP ${res.status}`);
+            return;
+          }
+          NGConsole.setErrorBanner('metrics', null);
+          const m = await res.json();
+          const heapPct = finiteMetric(m.heapUsedPercent);
+          document.getElementById('inspectHeapText').textContent =
+            heapPct != null ? `${m.heapUsedMb} MB / ${m.heapMaxMb} MB (${heapPct}%)` : 'n/a';
+          document.getElementById('inspectHeapBar').style.width = `${heapPct != null ? Math.min(100, heapPct) : 0}%`;
+
+          const cpu = finiteMetric(m.avgClusterCpu);
+          const mem = finiteMetric(m.avgClusterMemory);
+          document.getElementById('kpiAvgCpu').textContent = cpu != null ? cpu.toFixed(1) + '%' : 'n/a';
+          document.getElementById('kpiAvgMem').textContent = mem != null ? mem.toFixed(1) + '%' : 'n/a';
+          document.getElementById('inspectCpuText').textContent = cpu != null ? cpu.toFixed(1) + '%' : 'n/a';
+          document.getElementById('inspectCpuBar').style.width = `${cpu != null ? Math.min(100, cpu) : 0}%`;
+        } catch (err) {
+          NGConsole.setErrorBanner('metrics', (err && err.message) || 'API unreachable');
+        }
+      }
+
+      async function fetchRecentJobs() {
+        try {
+          const res = await fetch('/api/v1/jobs?page=0&size=8');
+          if (!res.ok) {
+            NGConsole.setErrorBanner('jobs', `HTTP ${res.status}`);
+            return;
+          }
+          NGConsole.setErrorBanner('jobs', null);
+          const data = await res.json();
+          const jobs = data.jobs || [];
+          document.getElementById('jobsCountLabel').textContent = `${data.total != null ? data.total : jobs.length} job(s)`;
+          const tbody = document.getElementById('recentJobsBody');
+          if (jobs.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:20px;">No jobs submitted yet. Use Quick Distributed Prime Demo above or visit <a href="/prime" style="color:var(--cyan);">/prime</a>.</td></tr>';
+            return;
+          }
+          tbody.innerHTML = jobs.map(j => {
+            const st = String(j.state || '').toUpperCase();
+            const cls = st === 'COMPLETED' ? 'status-alive' : ((st === 'FAILED' || st === 'CANCELLED') ? 'status-dead' : 'status-warn');
+            let summary = '—';
+            if (j.combinedResultJson) {
+              try {
+                const parsed = JSON.parse(j.combinedResultJson);
+                if (parsed.prime_count != null) summary = `${Number(parsed.prime_count).toLocaleString()} primes`;
+                else if (parsed.total_duration_ms != null) summary = `Completed (${parsed.total_duration_ms} ms)`;
+                else summary = j.combinedResultJson.slice(0, 80);
+              } catch (_) {
+                summary = j.combinedResultJson.slice(0, 80);
+              }
+            }
+            return `<tr>
+              <td style="font-family:var(--font-mono); color:var(--cyan);">${NGConsole.escapeHtml(j.jobId)}</td>
+              <td><span class="code-badge">${NGConsole.escapeHtml(j.kind)}</span></td>
+              <td><span class="status-badge ${cls}">${NGConsole.escapeHtml(st)}</span></td>
+              <td style="font-family:var(--font-mono);">${j.taskCount || 0}</td>
+              <td style="font-family:var(--font-mono); font-size:0.76rem; color:var(--text-muted);">${NGConsole.escapeHtml(summary)}</td>
+            </tr>`;
+          }).join('');
+        } catch (err) {
+          NGConsole.setErrorBanner('jobs', (err && err.message) || 'API unreachable');
+        }
+      }
+
+      // Quick Prime Number Demo (REAL distributed gRPC execution via /api/v1/jobs/submit)
+      document.querySelectorAll('.preset-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById('qStart').value = '2';
+          document.getElementById('qEnd').value = btn.getAttribute('data-end');
+          document.getElementById('qShards').value = btn.getAttribute('data-shards');
+        });
+      });
+
+      const qRunBtn = document.getElementById('qPrimeRunBtn');
+      const qCancelBtn = document.getElementById('qPrimeCancelBtn');
+      const qStatus = document.getElementById('qPrimeStatus');
+
+      function stopActivePoll() {
+        if (activePollTimer) { clearInterval(activePollTimer); activePollTimer = null; }
+      }
+
+      qRunBtn.addEventListener('click', async () => {
+        const start = Number(document.getElementById('qStart').value);
+        const end = Number(document.getElementById('qEnd').value);
+        const shards = Math.max(1, Number(document.getElementById('qShards').value) || 4);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+          qStatus.innerHTML = '<span style="color:var(--red);">Enter a valid range where End &gt; Start.</span>';
+          return;
+        }
+        stopActivePoll();
+        qRunBtn.disabled = true;
+        qStatus.innerHTML = '<span style="color:var(--amber);">Submitting real distributed job to cluster...</span>';
+        const t0 = Date.now();
+        try {
+          const res = await fetch('/api/v1/jobs/submit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'PRIME_COUNT_RANGE',
+              subTaskCount: shards,
+              payload: { range_start: start, range_end: end }
+            })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            qStatus.innerHTML = `<span style="color:var(--red);">Failed: ${NGConsole.escapeHtml(data.error || 'HTTP ' + res.status)}</span>`;
+            qRunBtn.disabled = false;
+            return;
+          }
+          activeJobId = data.jobId;
+          qCancelBtn.style.display = 'inline-flex';
+          qStatus.innerHTML = `<span style="color:var(--cyan);">Job ${NGConsole.escapeHtml(activeJobId)} running across ${data.taskCount} shard(s)...</span>`;
+          activePollTimer = setInterval(async () => {
+            try {
+              const jr = await fetch(`/api/v1/jobs/${encodeURIComponent(activeJobId)}`);
+              if (!jr.ok) return;
+              const j = await jr.json();
+              const st = String(j.state || '').toUpperCase();
+              if (st === 'COMPLETED' || st === 'FAILED' || st === 'PARTIAL_FAILURE') {
+                stopActivePoll();
+                qRunBtn.disabled = false;
+                qCancelBtn.style.display = 'none';
+                const elapsed = Date.now() - t0;
+                if (st === 'COMPLETED') {
+                  let countText = 'done';
+                  try {
+                    const p = JSON.parse(j.combinedResultJson || '{}');
+                    if (p.prime_count != null) countText = `${Number(p.prime_count).toLocaleString()} primes`;
+                  } catch (_) {}
+                  qStatus.innerHTML = `<span style="color:var(--green);">✔ COMPLETED: ${NGConsole.escapeHtml(countText)} in ${elapsed} ms (${j.taskCount} shards)</span>`;
+                } else {
+                  qStatus.innerHTML = `<span style="color:var(--red);">${NGConsole.escapeHtml(st)} (${elapsed} ms)</span>`;
+                }
+                fetchRecentJobs();
+              } else {
+                qStatus.innerHTML = `<span style="color:var(--amber);">⏳ ${NGConsole.escapeHtml(activeJobId)}: ${NGConsole.escapeHtml(st)} (${Date.now() - t0} ms)</span>`;
+              }
+            } catch (_) {}
+          }, 600);
+        } catch (err) {
+          qStatus.innerHTML = `<span style="color:var(--red);">Error: ${NGConsole.escapeHtml(err.message)}</span>`;
+          qRunBtn.disabled = false;
+        }
+      });
+
+      qCancelBtn.addEventListener('click', async () => {
+        if (!activeJobId) return;
+        try {
+          const res = await fetch(`/api/v1/jobs/${encodeURIComponent(activeJobId)}/cancel`, { method: 'POST' });
+          if (!res.ok) {
+            NGConsole.setErrorBanner('cancel', `HTTP ${res.status}`);
+            return;
+          }
+          NGConsole.setErrorBanner('cancel', null);
+          NGConsole.showToast('Cancellation requested', activeJobId, '#f59e0b');
+        } catch (err) {
+          NGConsole.setErrorBanner('cancel', (err && err.message) || 'API unreachable');
+        }
+      });
+
+      document.getElementById('refreshBtn').addEventListener('click', () => {
+        fetchTopology(); fetchMetrics(); fetchRecentJobs();
+      });
+
+      renderScene();
+      fetchTopology();
+      fetchMetrics();
+      fetchRecentJobs();
+      setInterval(fetchTopology, 2500);
+      setInterval(fetchMetrics, 2500);
+      setInterval(fetchRecentJobs, 3000);
+    })();
+  </script>
+</body>
+</html>

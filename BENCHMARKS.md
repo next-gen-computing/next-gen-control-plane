@@ -200,3 +200,12 @@ python python-predictor/benchmark_alibaba_trace.py \
   --input python-predictor/alibaba_risk_examples_large_enriched.jsonl \
   --output python-predictor/benchmark-results/alibaba-pai-risk.json
 ```
+
+**What these commands do:**
+- `python benchmarks/run_chaos_benchmarks.py` runs all six benchmark scripts sequentially and generates the combined `benchmarks/results/comprehensive_ieee_benchmark_report.json` report.
+- `mttr_benchmark.py --trials 30` runs 30 simulated trials of the CPU-bound risk detection and reassignment pipeline.
+- `raft_partition_benchmark.py --experiments 25` runs 25 simulated Raft leader-isolation, split-vote, and Figure-8 partition experiments.
+- `risk_classification_benchmark.py` and `load_forecast_benchmark.py` evaluate XGBoost failure classification and PyTorch LSTM CPU/RAM forecasting respectively.
+- `comparison_benchmark.py` simulates 600 failure events comparing Next-Gen's 4-second proactive loop against Naive, Mesos, and Kubernetes default timeouts.
+- `scalability_benchmark.py` sweeps cluster size (`5→50` nodes), concurrent tasks (`1→100`), cascading failures (`k=1..10`), and 6 network disruption modes.
+- `benchmark_alibaba_trace.py --input ... --output ...` trains/evaluates the strict machine-held-out XGBoost benchmark on the enriched Alibaba PAI JSONL file (`--input`) and writes metrics JSON (`--output`).

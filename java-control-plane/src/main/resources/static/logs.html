@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Logs &amp; Join Guide — Next-Gen Control Plane</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📜</text></svg>">
+  <link rel="stylesheet" href="/css/console.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <main>
+    <div id="joinRequestAlertBanner" class="join-banner">
+      <div>
+        <div style="font-weight:700; font-size:0.92rem;">📡 Nearby Node Join Request Pending Approval</div>
+        <div id="bannerRequestSub" style="font-size:0.78rem; color:#94a3b8;">Waiting for hardware details...</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="bannerApproveBtn" class="btn btn-success btn-sm">Approve &amp; Join</button>
+        <button id="bannerRejectBtn" class="btn btn-danger btn-sm">Decline</button>
+      </div>
+    </div>
+
+    <section class="page-intro">
+      <div>
+        <h1>📜 Cluster Audit Log &amp; Multi-Laptop Connection Guide</h1>
+        <p>Live events from the control-plane audit repository and accurate commands for joining additional worker machines.</p>
+      </div>
+      <button id="refreshLogsBtn" class="btn btn-sm">Refresh Audit Log</button>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><span>🔌 Multi-Laptop Quick Join Guide</span></div>
+        <a href="/scanner" class="btn btn-sm">Open 3D Radar Scanner</a>
+      </div>
+      <div class="form-group">
+        <label class="form-label">PowerShell command on worker laptop (local LAN, TLS disabled)</label>
+        <div class="cmd-box">
+          <code id="logsPsCmd">Loading server IP...</code>
+          <button class="btn btn-sm" onclick="NGConsole.copyElementText('logsPsCmd', this)">Copy</button>
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:4px;">
+        <label class="form-label">Bash command on worker laptop (local LAN, TLS disabled)</label>
+        <div class="cmd-box">
+          <code id="logsBashCmd">Loading server IP...</code>
+          <button class="btn btn-sm" onclick="NGConsole.copyElementText('logsBashCmd', this)">Copy</button>
+        </div>
+      </div>
+      <p style="font-size:0.75rem; color:var(--text-muted); margin-top:6px;">
+        Workers open an outbound HTTP/2 gRPC channel to port 50051; no inbound firewall rules are needed on worker laptops.
+      </p>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><span>📡 Audit Events</span></div>
+        <span id="auditCountBadge" class="status-badge status-local">0 events</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Event Type</th>
+              <th>Entity</th>
+              <th>Actor</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="auditBody">
+            <tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:20px;">Loading audit events...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/console-common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      NGConsole.initPage('logs');
+
+      function pickField(obj, keys) {
+        if (!obj || typeof obj !== 'object') return '';
+        for (const k of keys) {
+          if (obj[k] != null && obj[k] !== '') {
+            return typeof obj[k] === 'string' ? obj[k] : JSON.stringify(obj[k]);
+          }
+        }
+        const lower = {};
+        for (const k of Object.keys(obj)) lower[k.toLowerCase()] = obj[k];
+        for (const k of keys) {
+          const val = lower[k.toLowerCase()];
+          if (val != null && val !== '') {
+            return typeof val === 'string' ? val : JSON.stringify(val);
+          }
+        }
+        return '';
+      }
+
+      function formatAuditTs(raw) {
+        if (!raw) return '—';
+        const d = new Date(raw);
+        return Number.isNaN(d.getTime()) ? String(raw) : d.toLocaleString();
+      }
+
+      async function loadAll() {
+        try {
+          const [topoRes, auditRes] = await Promise.all([
+            fetch('/api/v1/topology'),
+            fetch('/api/v1/audit?page=0&size=50')
+          ]);
+          if (topoRes.ok) {
+            NGConsole.setErrorBanner('topology', null);
+            const t = await topoRes.json();
+            const ip = (t.server && t.server.primaryIp) || '127.0.0.1';
+            const port = (t.server && t.server.grpcPort) || 50051;
+            const cmds = NGConsole.buildJoinCommands(ip, port);
+            document.getElementById('logsPsCmd').textContent = cmds.psLocal;
+            document.getElementById('logsBashCmd').textContent = cmds.bashLocal;
+          } else {
+            NGConsole.setErrorBanner('topology', `HTTP ${topoRes.status}`);
+          }
+          if (auditRes.ok) {
+            NGConsole.setErrorBanner('audit', null);
+            const data = await auditRes.json();
+            const events = data.events || [];
+            document.getElementById('auditCountBadge').textContent = `${data.total != null ? data.total : events.length} event(s)`;
+            const tbody = document.getElementById('auditBody');
+            if (!events.length) {
+              tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:20px;">No persisted audit events yet (external DB may be disabled in standalone dev mode).</td></tr>';
+              return;
+            }
+            tbody.innerHTML = events.map(e => {
+              const ts = pickField(e, ['occurred_at', 'OCCURRED_AT', 'timestamp', 'createdAt', 'created_at']);
+              const timeStr = formatAuditTs(ts);
+              const action = pickField(e, ['action', 'ACTION', 'event_type', 'eventType']) || 'EVENT';
+              const entityType = pickField(e, ['entity_type', 'ENTITY_TYPE', 'entityType']);
+              const entityId = pickField(e, ['entity_id', 'ENTITY_ID', 'entityId']);
+              const actorId = pickField(e, ['actor_id', 'ACTOR_ID', 'actorId']) || 'system';
+              const details = pickField(e, ['details_json', 'DETAILS_JSON', 'details', 'payload']);
+              return `<tr>
+                <td style="font-family:var(--font-mono); font-size:0.74rem; color:var(--text-muted);">${NGConsole.escapeHtml(timeStr)}</td>
+                <td><span class="code-badge">${NGConsole.escapeHtml(action)}</span></td>
+                <td style="font-family:var(--font-mono); font-size:0.74rem;">${NGConsole.escapeHtml((entityType ? entityType + ':' : '') + (entityId || '—'))}</td>
+                <td style="font-family:var(--font-mono); font-size:0.74rem;">${NGConsole.escapeHtml(actorId)}</td>
+                <td style="font-size:0.75rem; color:#cbd5e1; max-width:340px; word-break:break-word;">${NGConsole.escapeHtml(details)}</td>
+              </tr>`;
+            }).join('');
+          } else {
+            NGConsole.setErrorBanner('audit', `HTTP ${auditRes.status}`);
+          }
+        } catch (err) {
+          NGConsole.setErrorBanner('logs', (err && err.message) || 'API unreachable');
+        }
+      }
+
+      document.getElementById('refreshLogsBtn').addEventListener('click', loadAll);
+      loadAll();
+      setInterval(loadAll, 5000);
+    })();
+  </script>
+</body>
+</html>
