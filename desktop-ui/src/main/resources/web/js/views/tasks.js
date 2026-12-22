@@ -849,6 +849,22 @@ if __name__ == '__main__':
 
             logConsole(`⚡ Dispatching distributed job across ${targets.length} cluster node(s)...`);
 
+            // Trigger immediate glowing dispatch animation per target node (not only after HTTP finishes!)
+            if (window.NG && window.NG.networkCanvas && window.NG.networkCanvas.dispatchTask) {
+                if (typeof window.NG.networkCanvas.updateNodes === 'function') {
+                    window.NG.networkCanvas.updateNodes(effective);
+                }
+                allocations.forEach((a, idx) => {
+                    setTimeout(() => {
+                        window.NG.networkCanvas.dispatchTask({
+                            id: 'TASK-' + Date.now() + '-' + idx,
+                            targetNodeId: a.node.id || a.node.name,
+                            label: `${entrypoint} (${a.sharePct}%)`
+                        });
+                    }, idx * 220);
+                });
+            }
+
             try {
                 const res = await fetch('/api/custom-tasks/execute', {
                     method: 'POST',
@@ -915,13 +931,6 @@ if __name__ == '__main__':
                     : (data && data.targetNodeId ? data.targetNodeId : targets.map(t => t.name || t.id).join(', '));
                 resDetails.innerHTML = `<b>Target Node(s):</b> ${assignedSummary}<br><b>Mode:</b> ${(data && data.executionMode) || 'CLUSTER'}<br><b>Shards Completed:</b> ${shards.filter(s => String(s.state || '').toUpperCase() === 'COMPLETED' || s.exit_code === 0).length}/${shards.length}`;
                 resDigest.textContent = `SHA-256: ${(data && data.sha256) || 'n/a'}`;
-
-                if (window.NG && window.NG.networkCanvas && window.NG.networkCanvas.dispatchTask) {
-                    window.NG.networkCanvas.dispatchTask({
-                        id: (data && data.taskId) || ('TASK-' + Math.floor(1000 + Math.random() * 9000)),
-                        label: entrypoint
-                    });
-                }
             } catch (e) {
                 allSuccessful = false;
                 logConsole(`❌ Communication error: ${e.message}`);

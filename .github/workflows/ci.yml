@@ -27,8 +27,24 @@ jobs:
         distribution: 'temurin'
         cache: maven
 
+    - name: Configure Maven Central mirror (avoids 429 rate limits on shared runners)
+      run: |
+        mkdir -p ~/.m2
+        cat > ~/.m2/settings.xml << 'EOF'
+        <settings>
+          <mirrors>
+            <mirror>
+              <id>google-maven-central</id>
+              <name>Google Maven Central Mirror</name>
+              <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+              <mirrorOf>central</mirrorOf>
+            </mirror>
+          </mirrors>
+        </settings>
+        EOF
+
     - name: Install parent POM
-      run: mvn install -N -q
+      run: mvn -B -Dmaven.wagon.http.retryHandler.count=5 install -N -q
 
     - name: Build and install java-control-plane
       run: |
@@ -69,9 +85,25 @@ jobs:
         distribution: 'temurin'
         cache: maven
 
+    - name: Configure Maven Central mirror (avoids 429 rate limits on shared runners)
+      run: |
+        mkdir -p ~/.m2
+        cat > ~/.m2/settings.xml << 'EOF'
+        <settings>
+          <mirrors>
+            <mirror>
+              <id>google-maven-central</id>
+              <name>Google Maven Central Mirror</name>
+              <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+              <mirrorOf>central</mirrorOf>
+            </mirror>
+          </mirrors>
+        </settings>
+        EOF
+
     - name: Install parent POM and java-control-plane
       run: |
-        mvn install -N -q
+        mvn -B -Dmaven.wagon.http.retryHandler.count=5 install -N -q
         cd java-control-plane
         mvn clean install -DskipTests -q
 

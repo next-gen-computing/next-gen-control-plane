@@ -435,11 +435,20 @@
     /* ─── Task Dispatcher API ─────────────────────────────────── */
 
     function dispatchTask(task) {
+        if (!canvas) {
+            mount();
+        }
         const taskId = task.id || task.taskId || 'T-' + Date.now().toString(36);
         const alive = realNodes.filter(rn => !isNodeDead(rn));
-        if (alive.length === 0) return;
+        if (alive.length === 0) {
+            // Still show a visible outbound pulse from the server hub while nodes load
+            serverRipples.push({ r: 14, alpha: 0.95 });
+            return;
+        }
 
-        const targetNode = alive[Math.floor(Math.random() * alive.length)];
+        const wantedId = task.targetNodeId || task.nodeId;
+        const targetNode = (wantedId && alive.find(rn => rn.id === wantedId || rn.name === wantedId))
+            || alive[Math.floor(Math.random() * alive.length)];
         activeTasks.push({
             taskId: taskId,
             nodeId: targetNode.id,
@@ -447,7 +456,7 @@
             phase: 'DISPATCH', // DISPATCH -> PROCESSING -> RETURN
             t: 0,
             label: task.label || `Task #${taskId.slice(-4)}`,
-            speed: 0.016
+            speed: 0.014
         });
     }
 
@@ -535,25 +544,37 @@
             }
 
             if (task.phase === 'DISPATCH') {
-                // SERVER -> NODE PACKET MOVEMENT
+                // SERVER -> NODE PACKET MOVEMENT (glowing comet trail + clear pill label)
                 task.t += task.speed;
                 const px = lerp(sx, rn.x, task.t);
                 const py = lerp(sy, rn.y, task.t);
+                const tailT = Math.max(0, task.t - 0.16);
+                const tx = lerp(sx, rn.x, tailT);
+                const ty = lerp(sy, rn.y, tailT);
 
                 ctx.save();
-                ctx.fillStyle   = '#3B82F6';
-                ctx.shadowColor = '#3B82F6';
-                ctx.shadowBlur  = 14;
+                const grad = ctx.createLinearGradient(tx, ty, px, py);
+                grad.addColorStop(0, 'rgba(56, 189, 248, 0.0)');
+                grad.addColorStop(1, 'rgba(56, 189, 248, 0.95)');
+                ctx.strokeStyle = grad;
+                ctx.lineWidth   = 3.5 * rn.depth;
                 ctx.beginPath();
-                ctx.arc(px, py, 5 * rn.depth, 0, Math.PI * 2);
+                ctx.moveTo(tx, ty);
+                ctx.lineTo(px, py);
+                ctx.stroke();
+
+                ctx.fillStyle   = '#38BDF8';
+                ctx.shadowColor = '#38BDF8';
+                ctx.shadowBlur  = 20;
+                ctx.beginPath();
+                ctx.arc(px, py, 7.5 * rn.depth, 0, Math.PI * 2);
                 ctx.fill();
 
-                // Packet floating tag
                 ctx.shadowBlur = 0;
                 ctx.fillStyle  = '#ffffff';
-                ctx.font       = 'bold 8px monospace';
+                ctx.font       = 'bold 10px monospace';
                 ctx.textAlign  = 'center';
-                ctx.fillText(task.label, px, py - 8);
+                ctx.fillText(`⟶ ${task.label}`, px, py - 12);
                 ctx.restore();
 
                 if (task.t >= 1) {
