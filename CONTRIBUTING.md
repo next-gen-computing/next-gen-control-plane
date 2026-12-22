@@ -37,11 +37,13 @@ All project contributors commit to:
    git clone https://github.com/YOUR_USERNAME/next-gen-control-plane.git
    cd next-gen-control-plane
    ```
+   **What this command does:** Downloads a local copy of your forked repository (`git clone`) and enters the project root directory (`cd`).
 2. Install prerequisites (OpenJDK 21 LTS, Maven 3.9+, Python 3.11+, Node.js 20+ for `web-ui`) as detailed in **[DEVELOPMENT.md](DEVELOPMENT.md)**.
 3. Create a dedicated feature or fix branch:
    ```bash
    git checkout -b fix/describe-change
    ```
+   **What this command does:** Creates a new Git branch named `fix/describe-change` (`-b`) from the current commit and switches your working tree to it.
 
 ---
 
@@ -64,6 +66,12 @@ cd python-predictor && pytest tests/ -v
 # Web UI Lint & Security Audit
 cd web-ui && npm run lint && npm audit
 ```
+
+**What these commands do:**
+- `mvn install` builds every Java module, runs all JUnit tests, enforces JaCoCo coverage gates, and installs JARs into `~/.m2`.
+- `mvn -pl <module> test` runs only the unit/integration tests for that specified module (`-pl` = project list).
+- `cd python-predictor && pytest tests/ -v` enters `python-predictor/` and executes all Python unit tests with verbose output (`-v`).
+- `cd web-ui && npm run lint && npm audit` enters `web-ui/`, runs ESLint static checks (`npm run lint`), and checks dependencies for known vulnerabilities (`npm audit`). (Use `npm.cmd` on Windows PowerShell if `npm.ps1` is blocked.)
 
 ### Real Enforced JaCoCo Coverage Gates
 

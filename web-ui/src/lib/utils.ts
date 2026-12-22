@@ -111,17 +111,36 @@ export function resetApiBase(): string {
   return setApiBase("");
 }
 
+function isLocalHostname(hostname: string): boolean {
+  const h = (hostname || "").toLowerCase();
+  return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]";
+}
+
+function pointsToLocalhost(url: string): boolean {
+  try {
+    return isLocalHostname(new URL(url).hostname);
+  } catch {
+    return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(url);
+  }
+}
+
 /**
  * Dynamically resolves the Control Plane REST API base URL.
  *
  * Resolution precedence in browser:
  *  1. `?api=<url>` query param (automatically persisted to localStorage)
  *  2. Runtime override stored in `localStorage` (`nextgen_api_base`)
- *  3. Build-time `NEXT_PUBLIC_API_BASE` environment variable
- *  4. Same hostname as the dashboard UI on port 8080 (for LAN/localhost HTTP deployments)
+ *  3. Build-time `NEXT_PUBLIC_API_BASE` environment variable (ignored if empty or
+ *     pointing to localhost/127.0.0.1 while accessed from a non-local hostname)
+ *  4. Same hostname & protocol as the dashboard UI on port 8080 (or origin on HTTPS 443)
  */
 export function getApiBase(): string {
   if (typeof window !== "undefined") {
+    const host = window.location.hostname || "localhost";
+    const port = window.location.port;
+    const isHttps = window.location.protocol === "https:";
+    const browserIsLocal = isLocalHostname(host);
+
     try {
       const params = new URLSearchParams(window.location.search);
       const queryApi = params.get("api");
@@ -139,19 +158,19 @@ export function getApiBase(): string {
     } catch {
       // Ignore storage failures
     }
-    const envBase = process.env.NEXT_PUBLIC_API_BASE;
-    if (envBase && envBase.trim()) {
-      return envBase.trim().replace(/\/+$/, "");
+    const envBase = (process.env.NEXT_PUBLIC_API_BASE || "").trim().replace(/\/+$/, "");
+    if (envBase && (browserIsLocal || !pointsToLocalhost(envBase))) {
+      return envBase;
     }
-    const host = window.location.hostname || "localhost";
-    const port = window.location.port;
-    if (window.location.protocol === "https:" && (!port || port === "443")) {
-      // Deployed behind HTTPS reverse proxy or static CDN; default to env or origin
+    if (isHttps && (!port || port === "443")) {
+      // Deployed behind HTTPS reverse proxy or static CDN; default to origin
       return window.location.origin;
     }
-    return `http://${host}:8080`;
+    const proto = isHttps ? "https:" : "http:";
+    return `${proto}//${host}:8080`;
   }
-  return (process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8080").replace(/\/+$/, "");
+  const serverEnv = (process.env.NEXT_PUBLIC_API_BASE || "").trim().replace(/\/+$/, "");
+  return serverEnv || "http://localhost:8080";
 }
 
 /**
@@ -165,5 +184,15 @@ export function getWsBase(): string {
   if (api.startsWith("http://")) {
     return "ws://" + api.slice("http://".length);
   }
-  return process.env.NEXT_PUBLIC_WS_BASE || "ws://localhost:8080";
+  if (typeof window !== "undefined") {
+    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const host = window.location.hostname || "localhost";
+    const envWs = (process.env.NEXT_PUBLIC_WS_BASE || "").trim().replace(/\/+$/, "");
+    if (envWs && (isLocalHostname(host) || !pointsToLocalhost(envWs.replace(/^ws/, "http")))) {
+      return envWs;
+    }
+    return `${wsProto}//${host}:8080`;
+  }
+  const serverWs = (process.env.NEXT_PUBLIC_WS_BASE || "").trim().replace(/\/+$/, "");
+  return serverWs || "ws://localhost:8080";
 }

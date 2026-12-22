@@ -114,12 +114,14 @@ NG.views.nodes = {
 
         function riskBadge(risk) {
             if (risk == null || risk === 'N/A' || risk === '') return '<td>—</td>';
-            const val = parseFloat(risk);
+            const raw = String(risk).trim();
+            const parsed = parseFloat(raw);
+            const val = isNaN(parsed) ? NaN : (raw.endsWith('%') ? parsed / 100 : parsed);
             const cls = isNaN(val) ? 'ng-badge-unknown'
                 : val > 0.7 ? 'ng-badge-critical'
                 : val > 0.4 ? 'ng-badge-warn'
                 : 'ng-badge-good';
-            const label = isNaN(val) ? risk : (val * 100).toFixed(0) + '%';
+            const label = isNaN(val) ? raw : (val * 100).toFixed(1) + '%';
             return `<td><span class="ng-badge ${cls}">${label}</span></td>`;
         }
 

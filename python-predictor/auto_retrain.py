@@ -21,6 +21,7 @@ away; a fixed golden validation set that persists across retraining runs is name
 
 from __future__ import annotations
 
+from collections import deque
 import json
 import logging
 import os
@@ -48,6 +49,59 @@ DEFAULT_MODEL_PATH = os.path.join(_MODEL_DIR, "risk_model.json")
 DEFAULT_STATE_PATH = os.path.join(_MODEL_DIR, "auto_retrain_state.json")
 DEFAULT_REJECTED_CANDIDATE_PATH = os.path.join(_MODEL_DIR, "risk_model_candidate_rejected.json")
 XGBOOST_BOOSTER_FILENAME = "xgboost_booster.json"
+SUPPORTED_MODEL_TYPES = ("xgboost", "logistic_regression")
+DEFAULT_MAX_SNAPSHOT_ROWS = 50_000
+
+
+def _default_max_snapshot_rows() -> int:
+    raw = os.environ.get("AUTO_RETRAIN_MAX_SNAPSHOT_ROWS")
+    if raw is None or not raw.strip():
+        return DEFAULT_MAX_SNAPSHOT_ROWS
+    try:
+        value = int(raw)
+    except ValueError:
+        LOG.warning("Invalid AUTO_RETRAIN_MAX_SNAPSHOT_ROWS=%r; using default %d",
+                    raw, DEFAULT_MAX_SNAPSHOT_ROWS)
+        return DEFAULT_MAX_SNAPSHOT_ROWS
+    if value < 1:
+        LOG.warning("AUTO_RETRAIN_MAX_SNAPSHOT_ROWS=%d must be >= 1; using default %d",
+                    value, DEFAULT_MAX_SNAPSHOT_ROWS)
+        return DEFAULT_MAX_SNAPSHOT_ROWS
+    return value
+
+
+def _read_jsonl_tail(path: str, max_rows: int) -> list[dict]:
+    """Reads at most the most recent `max_rows` JSON object lines using per-line UTF-8 decoding."""
+    if not path or not os.path.exists(path):
+        return []
+    rows: deque[dict] = deque(maxlen=max_rows)
+    with open(path, "rb") as f:
+        for line_num, raw_line in enumerate(f, start=1):
+            try:
+                line = raw_line.decode("utf-8").strip()
+            except UnicodeDecodeError as e:
+                LOG.warning("Skipping line %d in %s with invalid UTF-8: %s", line_num, path, e)
+                continue
+            if not line:
+                continue
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError as e:
+                LOG.warning("Skipping malformed line %d in %s: %s", line_num, path, e)
+                continue
+            if not isinstance(parsed, dict):
+                LOG.warning("Skipping non-object JSON line %d in %s", line_num, path)
+                continue
+            rows.append(parsed)
+    return list(rows)
+
+
+def _write_json_atomic(path: str, payload: dict, *, indent: int | None = None) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=indent)
+    os.replace(tmp_path, path)
 
 
 @dataclass
@@ -77,8 +131,17 @@ class AutoRetrainer:
         model_type: str = "xgboost",
         horizon_seconds: float = 60.0,
         seed: int = 42,
+        max_snapshot_rows: int | None = None,
         on_cycle_complete=None,
     ):
+        if model_type not in SUPPORTED_MODEL_TYPES:
+            raise ValueError(
+                f"Unsupported model_type {model_type!r}; expected one of {SUPPORTED_MODEL_TYPES}"
+            )
+        resolved_max_rows = _default_max_snapshot_rows() if max_snapshot_rows is None else max_snapshot_rows
+        if isinstance(resolved_max_rows, bool) or not isinstance(resolved_max_rows, int) or resolved_max_rows < 1:
+            raise ValueError(f"max_snapshot_rows must be an integer >= 1 (got {resolved_max_rows!r})")
+
         self.outcomes_path = outcomes_path
         self.snapshots_path = snapshots_path
         self.model_path = model_path
@@ -90,11 +153,14 @@ class AutoRetrainer:
         self.model_type = model_type
         self.horizon_seconds = horizon_seconds
         self.seed = seed
+        self.max_snapshot_rows = resolved_max_rows
         # Deliberately kept prometheus-agnostic (this module has no prometheus_client dependency) —
         # predictor_service.py passes a callback that syncs its own metric objects instead, so this
         # class stays testable without a metrics registry involved.
         self._on_cycle_complete = on_cycle_complete
 
+        self._run_lock = threading.Lock()
+        self._state_lock = threading.Lock()
         self._promotions_total = 0
         self._rejections_total = 0
         self._last_run_epoch_millis: int | None = None
@@ -105,79 +171,119 @@ class AutoRetrainer:
     # ── Metrics accessors — predictor_service.py reads these into Prometheus gauges ──────
     @property
     def promotions_total(self) -> int:
-        return self._promotions_total
+        with self._state_lock:
+            return self._promotions_total
 
     @property
     def rejections_total(self) -> int:
-        return self._rejections_total
+        with self._state_lock:
+            return self._rejections_total
 
     @property
     def last_outcome(self) -> RetrainOutcome | None:
-        return self._last_outcome
+        with self._state_lock:
+            return self._last_outcome
 
     def _load_state(self) -> dict:
         try:
             with open(self.state_path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
         except (OSError, ValueError):
             return {}
 
     def _save_state(self, state: dict) -> None:
-        os.makedirs(os.path.dirname(os.path.abspath(self.state_path)), exist_ok=True)
-        tmp_path = self.state_path + ".tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(state, f)
-        os.replace(tmp_path, self.state_path)  # atomic on the same filesystem
+        _write_json_atomic(self.state_path, state)
 
     def _read_live_validation_accuracy(self) -> float | None:
         try:
             with open(self.model_path, "r", encoding="utf-8") as f:
-                return float(json.load(f)["validationAccuracy"])
-        except (OSError, ValueError, KeyError):
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return None
+            return float(data["validationAccuracy"])
+        except (OSError, ValueError, KeyError, TypeError):
             return None
+
+    def _extract_valid_examples(self, examples: list) -> tuple[list, np.ndarray, np.ndarray]:
+        valid_examples = []
+        feature_rows = []
+        labels = []
+        skipped = 0
+        for history, label in examples:
+            try:
+                features = extract_features(history)
+            except (ValueError, TypeError) as e:
+                skipped += 1
+                LOG.warning("Skipping malformed/non-finite training example during auto-retrain: %s", e)
+                continue
+            valid_examples.append((history, label))
+            feature_rows.append(features)
+            labels.append(label)
+        if skipped:
+            LOG.warning("Skipped %d malformed/non-finite example(s) during auto-retrain", skipped)
+        X_raw = np.array(feature_rows, dtype=np.float64) if feature_rows else np.empty((0, len(FEATURE_NAMES)), dtype=np.float64)
+        y = np.array(labels, dtype=np.float64)
+        return valid_examples, X_raw, y
 
     def run_once(self) -> RetrainOutcome:
         """One check-and-maybe-retrain cycle. Public and side-effect-observable via the return value
         specifically so tests can drive it deterministically without waiting on the background thread."""
-        outcomes = read_jsonl(self.outcomes_path)
-        snapshots = read_jsonl(self.snapshots_path)
-        examples = build_examples(outcomes, snapshots, [], self.horizon_seconds)
+        with self._run_lock:
+            outcomes = [r for r in read_jsonl(self.outcomes_path) if isinstance(r, dict)]
+            snapshots = _read_jsonl_tail(self.snapshots_path, self.max_snapshot_rows)
+            raw_examples = build_examples(outcomes, snapshots, [], self.horizon_seconds)
+            examples, X_raw, labels = self._extract_valid_examples(raw_examples)
 
-        outcome: RetrainOutcome
-        if len(examples) < MIN_TRAINING_EXAMPLES:
-            outcome = RetrainOutcome.skipped(
-                f"only {len(examples)} example(s) available (< {MIN_TRAINING_EXAMPLES} required)")
-        else:
             state = self._load_state()
-            considered_before = int(state.get("lastConsideredExampleCount", 0))
-            new_since_last_check = len(examples) - considered_before
-
-            if new_since_last_check < self.min_new_examples:
-                outcome = RetrainOutcome.skipped(
-                    f"only {new_since_last_check} new example(s) since the last check "
-                    f"(< {self.min_new_examples} required) — real data just hasn't grown enough yet")
+            raw_considered = state.get("lastConsideredExampleCount", 0)
+            if isinstance(raw_considered, bool) or not isinstance(raw_considered, int) or raw_considered < 0:
+                considered_before = 0
             else:
-                labels = np.array([label for _, label in examples], dtype=np.float64)
-                if len(set(labels.tolist())) < 2:
+                considered_before = raw_considered
+
+            if len(examples) < considered_before:
+                LOG.info(
+                    "Example count shrank from %d to %d; resetting lastConsideredExampleCount to 0",
+                    considered_before, len(examples),
+                )
+                considered_before = 0
+                self._save_state({
+                    "lastConsideredExampleCount": 0,
+                    "lastAttemptEpochMillis": int(time.time() * 1000),
+                })
+
+            outcome: RetrainOutcome
+            if len(examples) < MIN_TRAINING_EXAMPLES:
+                outcome = RetrainOutcome.skipped(
+                    f"only {len(examples)} example(s) available (< {MIN_TRAINING_EXAMPLES} required)")
+            else:
+                new_since_last_check = len(examples) - considered_before
+                if new_since_last_check < self.min_new_examples:
+                    outcome = RetrainOutcome.skipped(
+                        f"only {new_since_last_check} new example(s) since the last check "
+                        f"(< {self.min_new_examples} required) — real data just hasn't grown enough yet")
+                elif len(set(labels.tolist())) < 2:
                     outcome = RetrainOutcome.skipped(
                         "all examples share one label — cannot train a classifier on one class yet "
                         "(enable RISK_SNAPSHOT_LOGGING_ENABLED for negative examples)")
                 else:
-                    outcome = self._train_and_maybe_promote(examples, labels)
+                    outcome = self._train_and_maybe_promote(examples, X_raw, labels)
+                    # Only advance lastConsideredExampleCount when a training run actually executes,
+                    # so a temporary single-class skip does not suppress retraining once the second
+                    # class arrives.
+                    self._save_state({
+                        "lastConsideredExampleCount": len(examples),
+                        "lastAttemptEpochMillis": int(time.time() * 1000),
+                    })
 
-            self._save_state({
-                "lastConsideredExampleCount": len(examples),
-                "lastAttemptEpochMillis": int(time.time() * 1000),
-            })
+            with self._state_lock:
+                self._last_run_epoch_millis = int(time.time() * 1000)
+                self._last_outcome = outcome
+            LOG.info("Auto-retrain cycle: %s (%s)", outcome.status, outcome.reason)
+            return outcome
 
-        self._last_run_epoch_millis = int(time.time() * 1000)
-        self._last_outcome = outcome
-        LOG.info("Auto-retrain cycle: %s (%s)", outcome.status, outcome.reason)
-        return outcome
-
-    def _train_and_maybe_promote(self, examples: list, labels: np.ndarray) -> RetrainOutcome:
-        X_raw = np.array([extract_features(history) for history, _ in examples])
-
+    def _train_and_maybe_promote(self, examples: list, X_raw: np.ndarray, labels: np.ndarray) -> RetrainOutcome:
         rng = np.random.default_rng(self.seed)
         order = rng.permutation(len(examples))
         split = max(1, int(len(examples) * 0.8))
@@ -231,11 +337,9 @@ class AutoRetrainer:
         if should_promote:
             if candidate_booster_path:
                 os.replace(candidate_booster_path, os.path.join(model_dir, XGBOOST_BOOSTER_FILENAME))
-            tmp_path = self.model_path + ".tmp"
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(candidate, f, indent=2)
-            os.replace(tmp_path, self.model_path)  # ModelStore's mtime poll picks this up within 5s
-            self._promotions_total += 1
+            _write_json_atomic(self.model_path, candidate, indent=2)  # ModelStore's mtime poll picks this up within 5s
+            with self._state_lock:
+                self._promotions_total += 1
             LOG.info("Promoted new %s model: val_acc=%.3f (previous live: %s) trained on %d examples",
                       self.model_type, val_acc,
                       f"{live_val_acc:.3f}" if live_val_acc is not None else "none yet", len(examples))
@@ -245,9 +349,9 @@ class AutoRetrainer:
         else:
             if candidate_booster_path:
                 os.replace(candidate_booster_path, os.path.join(model_dir, "xgboost_booster_candidate_rejected.json"))
-            with open(self.rejected_candidate_path, "w", encoding="utf-8") as f:
-                json.dump(candidate, f, indent=2)
-            self._rejections_total += 1
+            _write_json_atomic(self.rejected_candidate_path, candidate, indent=2)
+            with self._state_lock:
+                self._rejections_total += 1
             LOG.warning(
                 "Candidate model REJECTED (not promoted): val_acc=%.3f regressed more than %.3f below "
                 "the live model's %.3f — saved to %s for review, live model unchanged",
@@ -258,20 +362,24 @@ class AutoRetrainer:
 
     # ── Background thread ────────────────────────────────────────────────────────────────
     def start(self) -> None:
-        if self._thread is not None:
-            return
-        self._stop_event.clear()
-        self._thread = threading.Thread(target=self._loop, name="auto-retrain", daemon=True)
-        self._thread.start()
+        with self._state_lock:
+            if self._thread is not None:
+                return
+            self._stop_event.clear()
+            thread = threading.Thread(target=self._loop, name="auto-retrain", daemon=True)
+            self._thread = thread
+        thread.start()
         LOG.info("Auto-retrain thread started (check every %.0fs, min %d new examples, "
                   "max regression %.1f%%, model_type=%s)",
                   self.check_interval_seconds, self.min_new_examples, self.max_regression * 100, self.model_type)
 
     def stop(self) -> None:
         self._stop_event.set()
-        if self._thread is not None:
-            self._thread.join(timeout=5.0)
+        with self._state_lock:
+            thread = self._thread
             self._thread = None
+        if thread is not None:
+            thread.join(timeout=5.0)
 
     def _loop(self) -> None:
         while not self._stop_event.is_set():

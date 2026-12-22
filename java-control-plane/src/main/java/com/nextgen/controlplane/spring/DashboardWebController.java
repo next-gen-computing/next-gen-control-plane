@@ -17,23 +17,45 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Controller dedicated to serving the single-page cluster dashboard and ambient visualizers.
- * Loads static/index.html and static/js/ambient-3d-animals.js directly from classpath into memory
- * at startup and serves them on all corresponding web routes.
+ * Controller serving the multi-page embedded control-plane web console directly from classpath bytes.
  *
- * <p>Serving directly as bytes bypasses Spring MVC view resolution and forward
- * mechanics, preventing circular view path loops (status 500 Whitelabel errors).
+ * <p>Dedicated routes:
+ * <ul>
+ *   <li>{@code /}, {@code /dashboard}, {@code /index}, {@code /index.html}, {@code /ui} — Cluster Overview &amp; Quick Prime Demo</li>
+ *   <li>{@code /prime}, {@code /prime-demo} — Distributed Prime Number Calculation Demo</li>
+ *   <li>{@code /workloads}, {@code /tasks} — Custom Folder/Script/Dataset Runner</li>
+ *   <li>{@code /nodes}, {@code /fleet} — Cluster Worker Fleet &amp; Live Task Timers</li>
+ *   <li>{@code /scanner}, {@code /radar} — 3D Green Airspace Radar &amp; Worker Onboarding</li>
+ *   <li>{@code /logs}, {@code /events} — Live Audit Log &amp; Multi-Laptop Join Guide</li>
+ * </ul>
+ *
+ * <p>Serving bytes directly bypasses Spring MVC view resolution and prevents circular view-path loops.
  */
 @Controller
 public class DashboardWebController {
 
     private static final Logger LOG = LoggerFactory.getLogger(DashboardWebController.class);
-    private final byte[] indexHtmlBytes;
-    private final byte[] ambient3dJsBytes;
+
+    private final byte[] dashboardHtml;
+    private final byte[] primeHtml;
+    private final byte[] workloadsHtml;
+    private final byte[] nodesHtml;
+    private final byte[] scannerHtml;
+    private final byte[] logsHtml;
+    private final byte[] consoleCss;
+    private final byte[] consoleCommonJs;
+    private final byte[] radarScannerJs;
 
     public DashboardWebController() {
-        this.indexHtmlBytes = loadClasspathResource("static/index.html", "Dashboard index.html");
-        this.ambient3dJsBytes = loadClasspathResource("static/js/ambient-3d-animals.js", "Ambient 3D Fauna JS script");
+        this.dashboardHtml = loadClasspathResource("static/dashboard.html", "Dashboard page");
+        this.primeHtml = loadClasspathResource("static/prime.html", "Prime Demo page");
+        this.workloadsHtml = loadClasspathResource("static/workloads.html", "Workloads page");
+        this.nodesHtml = loadClasspathResource("static/nodes.html", "Nodes page");
+        this.scannerHtml = loadClasspathResource("static/scanner.html", "Scanner page");
+        this.logsHtml = loadClasspathResource("static/logs.html", "Logs page");
+        this.consoleCss = loadClasspathResource("static/css/console.css", "Console CSS");
+        this.consoleCommonJs = loadClasspathResource("static/js/console-common.js", "Console Common JS");
+        this.radarScannerJs = loadClasspathResource("static/js/radar-scanner.js", "Radar Scanner JS");
     }
 
     private static byte[] loadClasspathResource(String path, String description) {
@@ -42,11 +64,11 @@ public class DashboardWebController {
             if (resource.exists()) {
                 try (InputStream is = resource.getInputStream()) {
                     byte[] bytes = StreamUtils.copyToByteArray(is);
-                    LOG.info("✅ Loaded {} into memory ({} bytes)", description, bytes.length);
+                    LOG.info("Loaded {} into memory ({} bytes)", description, bytes.length);
                     return bytes;
                 }
             } else {
-                LOG.warn("⚠️ {} not found on classpath at {}", description, path);
+                LOG.warn("{} not found on classpath at {}", description, path);
             }
         } catch (IOException e) {
             LOG.error("Failed to read {} from classpath", description, e);
@@ -54,33 +76,81 @@ public class DashboardWebController {
         return new byte[0];
     }
 
-    @GetMapping(value = {"/", "/index", "/index.html", "/dashboard", "/dashboard/**", "/ui", "/ui/**"}, produces = MediaType.TEXT_HTML_VALUE)
-    @ResponseBody
-    public ResponseEntity<byte[]> getDashboard() {
-        if (indexHtmlBytes.length == 0) {
+    private ResponseEntity<byte[]> htmlResponse(byte[] content, String label) {
+        if (content.length == 0) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.TEXT_HTML)
-                    .body("<h1>404 — Dashboard index.html not found</h1>".getBytes(StandardCharsets.UTF_8));
+                    .body(("<h1>404 — " + label + " not found</h1>").getBytes(StandardCharsets.UTF_8));
         }
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(new MediaType("text", "html", StandardCharsets.UTF_8));
         headers.setCacheControl("no-cache, no-store, must-revalidate");
-        return new ResponseEntity<>(indexHtmlBytes, headers, HttpStatus.OK);
+        return new ResponseEntity<>(content, headers, HttpStatus.OK);
     }
 
-
-
-    @GetMapping(value = {"/js/ambient-3d-animals.js", "/ambient-3d-animals.js"}, produces = "application/javascript")
-    @ResponseBody
-    public ResponseEntity<byte[]> getAmbient3dJs() {
-        if (ambient3dJsBytes.length == 0) {
+    private ResponseEntity<byte[]> assetResponse(byte[] content, String type, String subtype, String label) {
+        if (content.length == 0) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.TEXT_PLAIN)
-                    .body("// 404 — ambient-3d-animals.js not found".getBytes(StandardCharsets.UTF_8));
+                    .body(("404 — " + label + " not found").getBytes(StandardCharsets.UTF_8));
         }
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(new MediaType("application", "javascript", StandardCharsets.UTF_8));
-        headers.setCacheControl("public, max-age=3600");
-        return new ResponseEntity<>(ambient3dJsBytes, headers, HttpStatus.OK);
+        headers.setContentType(new MediaType(type, subtype, StandardCharsets.UTF_8));
+        headers.setCacheControl("no-cache, must-revalidate");
+        return new ResponseEntity<>(content, headers, HttpStatus.OK);
+    }
+
+    @GetMapping(value = {"/", "/index", "/index.html", "/dashboard", "/dashboard/**", "/ui", "/ui/**"}, produces = MediaType.TEXT_HTML_VALUE)
+    @ResponseBody
+    public ResponseEntity<byte[]> getDashboard() {
+        return htmlResponse(dashboardHtml, "Dashboard");
+    }
+
+    @GetMapping(value = {"/prime", "/prime/**", "/prime-demo", "/prime-demo/**"}, produces = MediaType.TEXT_HTML_VALUE)
+    @ResponseBody
+    public ResponseEntity<byte[]> getPrimeDemo() {
+        return htmlResponse(primeHtml, "Prime Demo");
+    }
+
+    @GetMapping(value = {"/workloads", "/workloads/**", "/tasks", "/tasks/**"}, produces = MediaType.TEXT_HTML_VALUE)
+    @ResponseBody
+    public ResponseEntity<byte[]> getWorkloads() {
+        return htmlResponse(workloadsHtml, "Workloads");
+    }
+
+    @GetMapping(value = {"/nodes", "/nodes/**", "/fleet", "/fleet/**"}, produces = MediaType.TEXT_HTML_VALUE)
+    @ResponseBody
+    public ResponseEntity<byte[]> getNodes() {
+        return htmlResponse(nodesHtml, "Nodes");
+    }
+
+    @GetMapping(value = {"/scanner", "/scanner/**", "/radar", "/radar/**"}, produces = MediaType.TEXT_HTML_VALUE)
+    @ResponseBody
+    public ResponseEntity<byte[]> getScanner() {
+        return htmlResponse(scannerHtml, "Scanner");
+    }
+
+    @GetMapping(value = {"/logs", "/logs/**", "/events", "/events/**"}, produces = MediaType.TEXT_HTML_VALUE)
+    @ResponseBody
+    public ResponseEntity<byte[]> getLogs() {
+        return htmlResponse(logsHtml, "Logs");
+    }
+
+    @GetMapping(value = "/css/console.css", produces = "text/css")
+    @ResponseBody
+    public ResponseEntity<byte[]> getConsoleCss() {
+        return assetResponse(consoleCss, "text", "css", "console.css");
+    }
+
+    @GetMapping(value = "/js/console-common.js", produces = "application/javascript")
+    @ResponseBody
+    public ResponseEntity<byte[]> getConsoleCommonJs() {
+        return assetResponse(consoleCommonJs, "application", "javascript", "console-common.js");
+    }
+
+    @GetMapping(value = {"/js/radar-scanner.js", "/radar-scanner.js"}, produces = "application/javascript")
+    @ResponseBody
+    public ResponseEntity<byte[]> getRadarScannerJs() {
+        return assetResponse(radarScannerJs, "application", "javascript", "radar-scanner.js");
     }
 }

@@ -365,7 +365,7 @@ public class AppErrorController implements ErrorController {
       </div>
 
       <div class="command-box">
-        <span class="command-text" id="cmdText">$env:ROLE="node"; $env:SERVER_HOST="%s"; java -jar control-plane-1.0-SNAPSHOT-all.jar</span>
+        <span class="command-text" id="cmdText">$env:ROLE="agent"; $env:CONTROL_PLANE_HOST="%s"; java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar</span>
         <button class="btn-copy" onclick="copyJoinCmd()">Copy PowerShell</button>
       </div>
     </div>

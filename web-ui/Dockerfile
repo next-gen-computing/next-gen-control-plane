@@ -13,8 +13,9 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-ARG NEXT_PUBLIC_API_BASE=http://localhost:8080
-ARG NEXT_PUBLIC_WS_BASE=ws://localhost:8080
+# Empty by default so client browsers on ANY laptop dynamically target window.location.hostname:8080
+ARG NEXT_PUBLIC_API_BASE=""
+ARG NEXT_PUBLIC_WS_BASE=""
 ENV NEXT_PUBLIC_API_BASE=$NEXT_PUBLIC_API_BASE
 ENV NEXT_PUBLIC_WS_BASE=$NEXT_PUBLIC_WS_BASE
 

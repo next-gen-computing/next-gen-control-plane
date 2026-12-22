@@ -120,7 +120,8 @@ jobs:
 
     - name: Generate gRPC stubs
       run: |
-        pip install grpcio-tools
+        # grpcio-tools==1.68.0 is already installed from requirements.txt; do NOT install unpinned
+        # grpcio-tools (which silently upgrades grpcio/protobuf past the pinned runtime contract).
         python -m grpc_tools.protoc \
           -I proto \
           --python_out=python-predictor \
@@ -148,7 +149,7 @@ jobs:
     
     - name: Install Python dependencies
       run: |
-        pip install grpcio grpcio-tools protobuf
+        pip install grpcio==1.68.0 grpcio-tools==1.68.0 protobuf==5.29.6
     
     - name: Start services
       run: |

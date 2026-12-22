@@ -367,6 +367,11 @@ html, body {
   background: rgba(248,113,113,0.03);
 }
 
+.node-card.risk {
+  border-color: rgba(245,158,11,0.35);
+  background: rgba(245,158,11,0.05);
+}
+
 .node-top {
   display: flex;
   align-items: center;
@@ -627,6 +632,7 @@ tbody tr:hover td { background: var(--surface2); }
 .node-row-btn:hover { border-color: var(--border2); background: var(--surface2); }
 .node-row-btn.open  { border-radius: var(--radius) var(--radius) 0 0; margin-bottom: 0; border-bottom-color: transparent; }
 .node-row-btn.dead  { border-color: rgba(248,113,113,0.2); background: rgba(248,113,113,0.04); }
+.node-row-btn.risk  { border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.05); }
 
 .node-row-name { font-weight: 600; font-size: 13px; color: var(--text); }
 .node-row-ip   { font-size: 11px; font-family: 'JetBrains Mono', monospace; color: var(--text3); margin-top: 2px; }

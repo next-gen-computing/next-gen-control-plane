@@ -184,7 +184,9 @@ public final class PortTunnelClient {
         StreamObserver<TunnelFrame> channel = outbound;
         if (channel != null) {
             try {
-                channel.onCompleted();
+                synchronized (writeLock) {
+                    channel.onCompleted();
+                }
             } catch (RuntimeException ignored) {
                 // Best-effort close — the connection may already be gone.
             }

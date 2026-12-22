@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Airspace Scanner — Next-Gen Control Plane</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📡</text></svg>">
+  <link rel="stylesheet" href="/css/console.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <main>
+    <div id="joinRequestAlertBanner" class="join-banner">
+      <div>
+        <div style="font-weight:700; font-size:0.92rem;">📡 Nearby Node Join Request Pending Approval</div>
+        <div id="bannerRequestSub" style="font-size:0.78rem; color:#94a3b8;">Waiting for hardware details...</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="bannerApproveBtn" class="btn btn-success btn-sm">Approve &amp; Join</button>
+        <button id="bannerRejectBtn" class="btn btn-danger btn-sm">Decline</button>
+      </div>
+    </div>
+
+    <section class="page-intro">
+      <div>
+        <h1>📡 Airspace Radar &amp; Worker Node Onboarding</h1>
+        <p>Interactive 3D green sonar radar for LAN discovery, Zero-Trust admission approval, and copyable worker agent join commands.</p>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="refreshScannerBtn" class="btn btn-sm">Refresh Targets</button>
+        <a href="/nodes" class="btn btn-sm">View Fleet</a>
+      </div>
+    </section>
+
+    <section class="viewport-grid">
+      <div class="panel" style="background:linear-gradient(145deg, #06130b, #030a06); border-color:rgba(16,185,129,0.32);">
+        <div class="panel-header">
+          <div class="panel-title" style="color:#34d399; font-family:var(--font-mono); font-size:0.86rem;">
+            <span>● 3D GREEN SONAR &amp; AVIONICS RADAR // UDP 50055</span>
+          </div>
+          <span class="status-badge status-alive">ZERO-TRUST GATE: ACTIVE</span>
+        </div>
+        <div class="canvas-container" style="height:460px; background:#020b06; border-color:rgba(16,185,129,0.3);">
+          <canvas id="scannerRadarCanvas" width="760" height="460"></canvas>
+        </div>
+        <div style="margin-top:10px; font-size:0.74rem; color:#94a3b8;">
+          Tip: Drag to orbit/tilt the 3D radar plane, scroll to zoom, double-click to reset view, and click an unapproved target blip to approve admission.
+        </div>
+      </div>
+
+      <div class="panel" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="panel-title"><span>🎯 Control Plane Endpoint</span></div>
+        <div class="inset-card" style="font-family:var(--font-mono); font-size:0.78rem; line-height:1.85;">
+          <div><span style="color:var(--text-muted);">Server Host IP:</span> <b id="serverIpVal" style="color:#60a5fa;">detecting...</b></div>
+          <div><span style="color:var(--text-muted);">gRPC Port:</span> <b style="color:var(--green);">50051 (Outbound only)</b></div>
+          <div><span style="color:var(--text-muted);">Web Console:</span> <span id="serverWebVal" style="color:#60a5fa;">http://localhost:8080/dashboard</span></div>
+          <div><span style="color:var(--text-muted);">Active Nodes:</span> <b id="scannerActiveNodes">0</b></div>
+        </div>
+
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <span style="font-size:0.84rem; font-weight:700;">Pending Inbound Join Requests</span>
+            <span id="pendingCountBadge" class="status-badge status-local">0 Pending</span>
+          </div>
+          <div id="pendingRequestsBox" class="inset-card" style="max-height:240px; overflow-y:auto; font-size:0.78rem; color:var(--text-muted);">
+            No pending join requests.
+          </div>
+        </div>
+
+        <div class="inset-card" style="border-color:rgba(16,185,129,0.28); font-size:0.75rem; color:var(--text-muted); line-height:1.5;">
+          <b style="color:#34d399;">🛡️ Zero-Trust Compute Policy:</b> Worker machines stay quarantined until explicitly approved by the operator. When TLS is enabled, enrollment tokens (<span class="code-badge">NEXTGEN_ENROLLMENT_TOKEN</span>) are required.
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><span>💻 Copyable Worker Agent Join Commands</span></div>
+        <span class="status-badge status-local">ROLE=agent</span>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Windows PowerShell (Local LAN Demo, TLS Disabled)</label>
+        <div class="cmd-box">
+          <code id="psLocalCmd">$env:ROLE="agent"; $env:CONTROL_PLANE_HOST="127.0.0.1"; $env:CONTROL_PLANE_PORT="50051"; $env:TLS_ENABLED="false"; java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar</code>
+          <button class="btn btn-sm" onclick="NGConsole.copyElementText('psLocalCmd', this)">Copy</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Linux / macOS Bash (Local LAN Demo, TLS Disabled)</label>
+        <div class="cmd-box">
+          <code id="bashLocalCmd">ROLE=agent CONTROL_PLANE_HOST=127.0.0.1 CONTROL_PLANE_PORT=50051 TLS_ENABLED=false java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar</code>
+          <button class="btn btn-sm" onclick="NGConsole.copyElementText('bashLocalCmd', this)">Copy</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Windows PowerShell (TLS / mTLS Mode with Enrollment Token)</label>
+        <div class="cmd-box">
+          <code id="psTlsCmd">$env:ROLE="agent"; $env:CONTROL_PLANE_HOST="127.0.0.1"; $env:CONTROL_PLANE_PORT="50051"; $env:TLS_ENABLED="true"; $env:NEXTGEN_ENROLLMENT_TOKEN="&lt;token&gt;"; java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar</code>
+          <button class="btn btn-sm" onclick="NGConsole.copyElementText('psTlsCmd', this)">Copy</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/console-common.js"></script>
+  <script src="/js/radar-scanner.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      NGConsole.initPage('scanner');
+
+      const canvas = document.getElementById('scannerRadarCanvas');
+      const radar = (canvas && window.RadarScanner) ? new window.RadarScanner(canvas, {
+        rpm: 42,
+        rangeMeters: 50,
+        zeroTrustEnforced: true,
+        isServerMode: true,
+        onTargetSelect: (t) => {
+          if (t && !t.isApproved && t.nodeId) window.approveNode(t.nodeId);
+        }
+      }) : null;
+
+      window.approveNode = async function (nodeId) {
+        try {
+          const res = await fetch('/api/v1/discovery/approve-request', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nodeId })
+          });
+          if (res.ok) {
+            NGConsole.setErrorBanner('approve', null);
+            NGConsole.showToast('Node Approved', nodeId, '#10b981');
+            pollScanner();
+          } else {
+            NGConsole.setErrorBanner('approve', `HTTP ${res.status}`);
+          }
+        } catch (err) {
+          NGConsole.setErrorBanner('approve', (err && err.message) || 'API unreachable');
+        }
+      };
+
+      window.rejectNode = async function (nodeId) {
+        try {
+          const res = await fetch('/api/v1/discovery/reject-request', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nodeId })
+          });
+          if (res.ok) {
+            NGConsole.setErrorBanner('reject', null);
+            NGConsole.showToast('Node Rejected', nodeId, '#ef4444');
+            pollScanner();
+          } else {
+            NGConsole.setErrorBanner('reject', `HTTP ${res.status}`);
+          }
+        } catch (err) {
+          NGConsole.setErrorBanner('reject', (err && err.message) || 'API unreachable');
+        }
+      };
+
+      document.getElementById('pendingRequestsBox').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action][data-node-id]');
+        if (!btn) return;
+        const nodeId = btn.getAttribute('data-node-id');
+        const action = btn.getAttribute('data-action');
+        if (!nodeId) return;
+        if (action === 'approve') window.approveNode(nodeId);
+        else if (action === 'reject') window.rejectNode(nodeId);
+      });
+
+      async function pollScanner() {
+        try {
+          const [topoRes, reqRes, targetRes] = await Promise.all([
+            fetch('/api/v1/topology'),
+            fetch('/api/v1/discovery/pending-requests'),
+            fetch('/api/v1/discovery/radar-targets')
+          ]);
+          NGConsole.setErrorBanner('scanner', null);
+          if (topoRes.ok) {
+            NGConsole.setErrorBanner('topology', null);
+            const t = await topoRes.json();
+            const ip = (t.server && t.server.primaryIp) || '127.0.0.1';
+            const port = (t.server && t.server.grpcPort) || 50051;
+            document.getElementById('serverIpVal').textContent = ip;
+            document.getElementById('serverWebVal').textContent = `http://${ip}:8080/dashboard`;
+            document.getElementById('scannerActiveNodes').textContent = String(t.totalNodes || 0);
+            const cmds = NGConsole.buildJoinCommands(ip, port);
+            document.getElementById('psLocalCmd').textContent = cmds.psLocal;
+            document.getElementById('bashLocalCmd').textContent = cmds.bashLocal;
+            document.getElementById('psTlsCmd').textContent = cmds.psTls;
+          } else {
+            NGConsole.setErrorBanner('topology', `HTTP ${topoRes.status}`);
+          }
+          if (reqRes.ok) {
+            NGConsole.setErrorBanner('pending-requests', null);
+            const reqs = await reqRes.json();
+            document.getElementById('pendingCountBadge').textContent = `${reqs.length} Pending`;
+            const box = document.getElementById('pendingRequestsBox');
+            if (!reqs.length) {
+              box.innerHTML = '<div style="text-align:center; padding:12px;">No pending join requests.</div>';
+            } else {
+              box.innerHTML = reqs.map(r => `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 10px; border:1px solid rgba(16,185,129,0.22); border-radius:8px; margin-bottom:8px;">
+                  <div>
+                    <div style="color:#f8fafc; font-weight:700;">${NGConsole.escapeHtml(r.hostname || r.nodeId)}</div>
+                    <div style="font-size:0.71rem; font-family:var(--font-mono); color:#94a3b8;">
+                      ${NGConsole.escapeHtml(r.ip || '')} • ${r.cores || '?'} cores • ${r.ramGb ? Number(r.ramGb).toFixed(1) : '?'} GB
+                    </div>
+                  </div>
+                  <div style="display:flex; gap:6px;">
+                    <button class="btn btn-success btn-sm" data-action="approve" data-node-id="${NGConsole.escapeHtml(r.nodeId)}">Approve</button>
+                    <button class="btn btn-danger btn-sm" data-action="reject" data-node-id="${NGConsole.escapeHtml(r.nodeId)}">Decline</button>
+                  </div>
+                </div>
+              `).join('');
+            }
+          } else {
+            NGConsole.setErrorBanner('pending-requests', `HTTP ${reqRes.status}`);
+          }
+          if (targetRes.ok && radar) {
+            NGConsole.setErrorBanner('radar-targets', null);
+            radar.setTargets(await targetRes.json());
+          } else if (!targetRes.ok) {
+            NGConsole.setErrorBanner('radar-targets', `HTTP ${targetRes.status}`);
+          }
+        } catch (err) {
+          NGConsole.setErrorBanner('scanner', (err && err.message) || 'API unreachable');
+        }
+      }
+
+      document.getElementById('refreshScannerBtn').addEventListener('click', pollScanner);
+      pollScanner();
+      setInterval(pollScanner, 2500);
+    })();
+  </script>
+</body>
+</html>

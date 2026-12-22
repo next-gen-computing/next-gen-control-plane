@@ -6,12 +6,14 @@ import com.nextgen.agent.docker.DockerStateCollector;
 import com.nextgen.agent.task.CustomWorkloadExecutor;
 import com.nextgen.agent.task.DockerComposeServiceExecutor;
 import com.nextgen.agent.task.NodeBuildContextStore;
+import com.nextgen.agent.task.NodeSecretStore;
 import com.nextgen.agent.task.PrimeRangeCounterExecutor;
 import com.nextgen.agent.task.TaskChannelClient;
 import com.nextgen.agent.task.TaskExecutor;
 import com.nextgen.controlplane.ControlPlaneEndpoints;
 import com.nextgen.controlplane.EnvConfig;
 import com.nextgen.controlplane.NodeEnrollmentServiceImpl;
+import com.nextgen.controlplane.discovery.LanDiscoveryBeacon;
 import com.nextgen.controlplane.task.TaskKindDomain;
 import com.nextgen.proto.ControlPlaneProto.*;
 import com.nextgen.proto.NodeEnrollmentGrpc;
@@ -145,7 +147,7 @@ public class NodeAgent {
 
     public static void start() throws IOException, InterruptedException {
         String hostname = InetAddress.getLocalHost().getHostName();
-        String ip = InetAddress.getLocalHost().getHostAddress();
+        String ip = resolveAdvertisedIp();
         String defaultNodeId = "node-" + hostname.toLowerCase().replaceAll("[^a-z0-9-]", "-");
         String nodeId = EnvConfig.stringValue("NODE_ID", defaultNodeId);
         String controlPlaneHost = EnvConfig.stringValue("CONTROL_PLANE_HOST", "control-plane");
@@ -168,7 +170,7 @@ public class NodeAgent {
 
         // Prometheus
         DefaultExports.initialize();
-        new HTTPServer.Builder().withPort(metricsPort).build();
+        HTTPServer metricsServer = new HTTPServer.Builder().withPort(metricsPort).build();
         LOG.info("📊 Prometheus metrics on port {}", metricsPort);
 
         SystemMetricsReader metrics = new SystemMetricsReader();
@@ -255,13 +257,14 @@ public class NodeAgent {
         // what DockerComposeServiceExecutor reads from — two independent instances would mean a build's
         // tarball is buffered into one and looked up in the other, always "never received".
         NodeBuildContextStore buildContextStore = new NodeBuildContextStore();
+        NodeSecretStore secretStore = new NodeSecretStore();
         Map<TaskKindDomain, TaskExecutor> executors = Map.of(
                 TaskKindDomain.PRIME_COUNT_RANGE, new PrimeRangeCounterExecutor(),
                 TaskKindDomain.DOCKER_COMPOSE_SERVICE,
-                new DockerComposeServiceExecutor(buildContextStore, connection),
+                new DockerComposeServiceExecutor(buildContextStore, connection, secretStore),
                 TaskKindDomain.CUSTOM_WORKLOAD, new CustomWorkloadExecutor());
         TaskChannelClient taskChannelClient = new TaskChannelClient(
-                connection, nodeId, executors, backoff, buildContextStore);
+                connection, nodeId, executors, backoff, buildContextStore, secretStore);
         taskChannelClient.start();
 
         // Stage T: real Docker inventory reporting + container control, over its own channel on the
@@ -286,6 +289,7 @@ public class NodeAgent {
                 dockerStateChannelClient.shutdown();
             }
             connection.shutdown();
+            metricsServer.close();
         }));
 
         // Keep main thread alive
@@ -384,6 +388,18 @@ public class NodeAgent {
      */
     public static void ensureEnrolled(AgentCredentials credentials, String nodeId, String host, int port,
                                       NodeCapabilities capabilities, String agentVersion) {
+        ensureEnrolled(credentials, nodeId, host, port, capabilities, agentVersion, null);
+    }
+
+    /**
+     * Same as {@link #ensureEnrolled(AgentCredentials, String, String, int, NodeCapabilities, String)},
+     * but lets callers pass an explicit enrollment token directly instead of mutating process-wide
+     * system properties or environment variables. When {@code explicitToken} is {@code null}, falls
+     * back to {@code NEXTGEN_ENROLLMENT_TOKEN}.
+     */
+    public static void ensureEnrolled(AgentCredentials credentials, String nodeId, String host, int port,
+                                      NodeCapabilities capabilities, String agentVersion,
+                                      String explicitToken) {
         credentials.load();
 
         Duration renewWindow = Duration.ofMinutes(
@@ -401,7 +417,9 @@ public class NodeAgent {
                         + "supported: it would expose the enrolment token to an active "
                         + "man-in-the-middle. See ARCHITECTURE.md."));
 
-        String token = EnvConfig.stringValue("NEXTGEN_ENROLLMENT_TOKEN", "");
+        String token = explicitToken != null
+                ? explicitToken
+                : EnvConfig.stringValue("NEXTGEN_ENROLLMENT_TOKEN", "");
         if (token.isBlank()) {
             throw new IllegalStateException(
                     "TLS_ENABLED=true and this node has no certificate yet, but NEXTGEN_ENROLLMENT_TOKEN "
@@ -472,13 +490,27 @@ public class NodeAgent {
      * and treating it as one would make every registration against a multi-replica cluster pay an
      * unnecessary multi-second delay on its very first attempt.
      */
+    static String resolveAdvertisedIp() {
+        var detected = LanDiscoveryBeacon.detectLanIpv4Addresses();
+        if (!detected.isEmpty()) {
+            return detected.get(0);
+        }
+        try {
+            return InetAddress.getLocalHost().getHostAddress();
+        } catch (IOException e) {
+            return "127.0.0.1";
+        }
+    }
+
     static void registerWithBackoff(ControlPlaneConnection connection, NodeInfo registration,
                                     BackoffPolicy backoff) throws InterruptedException {
         int attempt = 1;
         int consecutiveHints = 0;
         for (;;) {
             try {
-                RegisterResponse response = connection.blockingStub().registerNode(registration);
+                RegisterResponse response = connection.blockingStub()
+                        .withDeadlineAfter(10, TimeUnit.SECONDS)
+                        .registerNode(registration);
                 LOG.info("✅ Registered with ControlPlane: status={}, assigned_id={}, resumed={}",
                         response.getStatus(), response.getAssignedId(), response.getResumedExisting());
                 return;
@@ -648,7 +680,9 @@ public class NodeAgent {
             int consecutiveHints = 0;
             for (;;) {
                 try {
-                    return connection.blockingStub().sendHeartbeat(request);
+                    return connection.blockingStub()
+                            .withDeadlineAfter(5, TimeUnit.SECONDS)
+                            .sendHeartbeat(request);
                 } catch (StatusRuntimeException e) {
                     String hint = ControlPlaneConnection.leaderHint(e);
                     if (hint != null && consecutiveHints < ControlPlaneConnection.MAX_LEADER_HOPS) {
@@ -749,7 +783,9 @@ public class NodeAgent {
             // RenewRequest's own contract ("authenticated by the CURRENT client certificate").
             var stub = connection.enrollmentBlockingStub();
             String csrPem = credentials.createCsr(nodeId);
-            EnrollResponse response = stub.renewCertificate(RenewRequest.newBuilder()
+            EnrollResponse response = stub
+                    .withDeadlineAfter(15, TimeUnit.SECONDS)
+                    .renewCertificate(RenewRequest.newBuilder()
                     .setNodeId(nodeId)
                     .setCsrPem(ByteString.copyFromUtf8(csrPem))
                     .build());

@@ -8,8 +8,11 @@ import com.nextgen.controlplane.job.JobCoordinator;
 import com.nextgen.controlplane.job.JobRecord;
 import com.nextgen.controlplane.job.JobRegistry;
 import com.nextgen.controlplane.raft.LeadershipStatus;
+import com.nextgen.controlplane.raft.NotLeaderException;
 import com.nextgen.controlplane.raft.RaftLeaderRedirectInterceptor;
 import com.nextgen.controlplane.raft.RaftNode;
+import com.nextgen.controlplane.raft.RaftRole;
+import com.nextgen.controlplane.risk.MLRiskScorer;
 import com.nextgen.controlplane.task.BuildContextStore;
 import com.nextgen.controlplane.task.JobEventBroadcaster;
 import com.nextgen.controlplane.task.NodeTaskChannelRegistry;
@@ -29,6 +32,7 @@ import com.nextgen.proto.PredictorServiceGrpc;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import io.prometheus.client.Counter;
 import io.prometheus.client.Histogram;
@@ -81,10 +85,14 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
      * {@link #dockerStateChannel}. */
     private final NodeDockerStateRegistry dockerStateRegistry = new NodeDockerStateRegistry();
     private final NodeDockerCommandRegistry dockerCommandRegistry = new NodeDockerCommandRegistry();
+    private record PendingDockerCommand(
+            String nodeId,
+            java.util.concurrent.CompletableFuture<DockerControlResult> future) {}
+
     /** Correlates a {@link #controlDockerContainer} call awaiting a result with the {@code
      * DockerControlResult} that eventually arrives back over {@link #dockerStateChannel}'s request
      * side — the same "push down the stream, await the async reply" shape the whole RPC is built on. */
-    private final ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<DockerControlResult>>
+    private final ConcurrentHashMap<String, PendingDockerCommand>
             pendingDockerCommands = new ConcurrentHashMap<>();
     /** Stage AA: bounds how many gRPC handler threads {@link #controlDockerContainer} can simultaneously
      * hold blocked (each up to {@link #DOCKER_CONTROL_TIMEOUT_MS}) waiting on a node's reply — without
@@ -99,6 +107,7 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
     /** Null in every non-Raft deployment — see {@link #getClusterStatus}. */
     private final RaftNode raftNode;
 
+    private ManagedChannel predictorChannel;
     private PredictorServiceGrpc.PredictorServiceBlockingStub predictorStub;
     private volatile boolean predictorInitialized = false;
 
@@ -335,11 +344,36 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
         var error = RaftLeaderRedirectInterceptor.notLeaderException(status);
         int closedTasks = channelRegistry.closeAll(error);
         int closedDocker = dockerCommandRegistry.closeAll(error);
+        failAllPendingDockerCommands(error);
         if (closedTasks > 0 || closedDocker > 0) {
             LOG.info("🔌 Closed {} task channel(s) and {} Docker channel(s) after Raft step-down (leader={})",
                     closedTasks, closedDocker, status != null ? status.leaderId() : "");
         }
         return closedTasks + closedDocker;
+    }
+
+    private void failPendingDockerCommandsForNode(String disconnectedNodeId, Throwable cause) {
+        pendingDockerCommands.entrySet().removeIf(entry -> {
+            PendingDockerCommand pending = entry.getValue();
+            if (!disconnectedNodeId.equals(pending.nodeId())) {
+                return false;
+            }
+            pending.future().completeExceptionally(cause);
+            return true;
+        });
+    }
+
+    private void failAllPendingDockerCommands(Throwable cause) {
+        pendingDockerCommands.entrySet().removeIf(entry -> {
+            entry.getValue().future().completeExceptionally(cause);
+            return true;
+        });
+    }
+
+    private StatusRuntimeException toNotLeaderStatus(NotLeaderException e) {
+        long term = raftNode != null ? raftNode.leadership().term() : 0L;
+        return RaftLeaderRedirectInterceptor.notLeaderException(
+                new LeadershipStatus(RaftRole.FOLLOWER, term, e.leaderId(), e.leaderAddress()));
     }
 
     public TaskDispatcher taskDispatcher() {
@@ -359,6 +393,7 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
                         .forAddress(predictorHost, predictorPort)
                         .usePlaintext()
                         .build();
+                predictorChannel = channel;
                 predictorStub = PredictorServiceGrpc.newBlockingStub(channel);
                 LOG.info("Predictor stub configured → {}:{}", predictorHost, predictorPort);
             } catch (Exception e) {
@@ -368,6 +403,25 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
             predictorInitialized = true;
         }
         return predictorStub;
+    }
+
+    /** Shuts down the lazily-created predictor gRPC channel, if one was opened. */
+    public synchronized void closePredictorChannel() {
+        ManagedChannel channel = predictorChannel;
+        predictorChannel = null;
+        predictorStub = null;
+        predictorInitialized = false;
+        if (channel != null) {
+            channel.shutdown();
+            try {
+                if (!channel.awaitTermination(2, TimeUnit.SECONDS)) {
+                    channel.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                channel.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     // ── RegisterNode ─────────────────────────────────
@@ -415,8 +469,13 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
             // what it did, exactly as a different replica would. Checked BEFORE proposing since the
             // write is what makes this true from here on.
             resumedExisting = registry.contains(id);
-            writer.registerNode(id, request.getIp(), request.getPort(), request.getHostname(),
-                    request.getCapabilities(), request.getAgentVersion());
+            try {
+                writer.registerNode(id, request.getIp(), request.getPort(), request.getHostname(),
+                        request.getCapabilities(), request.getAgentVersion());
+            } catch (NotLeaderException e) {
+                responseObserver.onError(toNotLeaderStatus(e));
+                return;
+            }
         } else {
             NodeRegistry.RegistrationOutcome outcome = registry.register(
                     id, request.getIp(), request.getPort(), request.getHostname(),
@@ -590,12 +649,18 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
             return;
         }
 
-        if (writer != null) {
-            writer.submitTask(request.getTaskId(), kind, request.getPayload());
-        } else {
-            taskRegistry.createAndQueue(request.getTaskId(), "", kind, request.getPayload());
+        boolean dispatched;
+        try {
+            if (writer != null) {
+                writer.submitTask(request.getTaskId(), kind, request.getPayload());
+            } else {
+                taskRegistry.createAndQueue(request.getTaskId(), "", kind, request.getPayload());
+            }
+            dispatched = taskDispatcher.dispatch(request.getTaskId(), selectedNode.getNodeId());
+        } catch (NotLeaderException e) {
+            responseObserver.onError(toNotLeaderStatus(e));
+            return;
         }
-        boolean dispatched = taskDispatcher.dispatch(request.getTaskId(), selectedNode.getNodeId());
 
         if (!dispatched) {
             LOG.error("❌ Could not dispatch task {} to node {}", request.getTaskId(), selectedNode.getNodeId());
@@ -721,7 +786,13 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
                 }
                 if (progress.getState() == TaskState.TASK_STATE_RUNNING) {
                     if (writer != null) {
-                        writer.markTaskRunning(progress.getTaskId(), nodeId);
+                        try {
+                            writer.markTaskRunning(progress.getTaskId(), nodeId);
+                        } catch (NotLeaderException e) {
+                            channelRegistry.unregister(nodeId, safeObserver);
+                            safeObserver.onError(toNotLeaderStatus(e));
+                            return;
+                        }
                     } else {
                         taskRegistry.markRunning(progress.getTaskId(), nodeId);
                     }
@@ -735,10 +806,16 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
                 }
                 Optional<TaskRecord> updated;
                 if (writer != null) {
-                    if (result.getSuccess()) {
-                        writer.markTaskCompleted(result.getTaskId(), nodeId, result.getResultJson());
-                    } else {
-                        writer.markTaskFailed(result.getTaskId(), nodeId, result.getError());
+                    try {
+                        if (result.getSuccess()) {
+                            writer.markTaskCompleted(result.getTaskId(), nodeId, result.getResultJson());
+                        } else {
+                            writer.markTaskFailed(result.getTaskId(), nodeId, result.getError());
+                        }
+                    } catch (NotLeaderException e) {
+                        channelRegistry.unregister(nodeId, safeObserver);
+                        safeObserver.onError(toNotLeaderStatus(e));
+                        return;
                     }
                     updated = taskRegistry.get(result.getTaskId());
                 } else {
@@ -749,7 +826,12 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
                 publishJobEvent(result.getTaskId(), TaskEvent.newBuilder().setResult(result));
                 // A standalone task (Stage A) has no jobId and is a no-op inside onSubTaskTerminal; a
                 // job sub-task (Stage B) is what may trigger a retry or a job-level reduce here.
-                updated.filter(TaskRecord::hasJob).ifPresent(jobCoordinator::onSubTaskTerminal);
+                try {
+                    updated.filter(TaskRecord::hasJob).ifPresent(jobCoordinator::onSubTaskTerminal);
+                } catch (NotLeaderException e) {
+                    channelRegistry.unregister(nodeId, safeObserver);
+                    safeObserver.onError(toNotLeaderStatus(e));
+                }
             }
 
             private void handleLog(TaskLogEvent logEvent) {
@@ -787,7 +869,7 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
                     channelRegistry.unregister(nodeId, safeObserver);
                     LOG.info("🔌 Task channel closed for node '{}'", nodeId);
                 }
-                responseObserver.onCompleted();
+                safeObserver.onCompleted();
             }
         };
     }
@@ -975,7 +1057,7 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
                     portRelayManager.detachStream(projectName, serviceName, safeObserver);
                     LOG.info("🔀 TunnelPort stream closed for '{}/{}'", projectName, serviceName);
                 }
-                responseObserver.onCompleted();
+                safeObserver.onCompleted();
             }
         };
     }
@@ -1084,6 +1166,9 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
                             request.getSubTaskCount())
                     : jobCoordinator.updateJob(request.getJobId(), request.getSupersedesJobId(),
                             request.getPayloadJson());
+        } catch (NotLeaderException e) {
+            responseObserver.onError(toNotLeaderStatus(e));
+            return;
         } catch (IllegalArgumentException | UnsupportedOperationException e) {
             LOG.error("❌ SubmitJob {} rejected: {}", request.getJobId(), e.getMessage());
             responseObserver.onNext(JobSubmitResponse.newBuilder()
@@ -1235,15 +1320,27 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
             if (stub == null) {
                 return "N/A";
             }
+            PredictionRequest request = PredictionRequest.newBuilder()
+                    .setNodeId(node.getNodeId())
+                    .setCpu(node.getCpuUsage())
+                    .setMemory(node.getMemoryUsage())
+                    .addAllRecentSamples(nodeHistory.recent(node.getNodeId()).stream()
+                            .map(MLRiskScorer::toTrendSample)
+                            .toList())
+                    .build();
             PredictionResponse response = stub
                     .withDeadlineAfter(PREDICTOR_DEADLINE_MS, TimeUnit.MILLISECONDS)
-                    .getPrediction(PredictionRequest.newBuilder()
-                            .setNodeId(node.getNodeId())
-                            .setCpu(node.getCpuUsage())
-                            .setMemory(node.getMemoryUsage())
-                            .build());
+                    .getPrediction(request);
+            if (!response.getModelTrained()) {
+                return "N/A (model untrained)";
+            }
+            double predictedLoad = response.getPredictedLoad();
+            double failureProbability = response.getFailureProbability();
+            if (!Double.isFinite(predictedLoad) || !Double.isFinite(failureProbability)) {
+                return "N/A (invalid prediction)";
+            }
             String prediction = String.format(Locale.US, "load=%.2f, fail_prob=%.2f, rec=%s",
-                    response.getPredictedLoad(), response.getFailureProbability(),
+                    predictedLoad, failureProbability,
                     response.getRecommendation());
             LOG.info("🔮 Prediction for {}: {}", node.getNodeId(), prediction);
             return prediction;
@@ -1301,7 +1398,12 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
         boolean changed;
         if (writer != null) {
             changed = registry.contains(id); // see registerNode's identical before/after reasoning
-            writer.deregisterNode(id, request.getDrain());
+            try {
+                writer.deregisterNode(id, request.getDrain());
+            } catch (NotLeaderException e) {
+                responseObserver.onError(toNotLeaderStatus(e));
+                return;
+            }
         } else {
             changed = registry.deregister(id, request.getDrain());
         }
@@ -1422,9 +1524,15 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
                     }
                     case RESULT -> {
                         DockerControlResult result = event.getResult();
-                        var future = pendingDockerCommands.remove(result.getCommandId());
-                        if (future != null) {
-                            future.complete(result);
+                        String commandId = result.getCommandId();
+                        PendingDockerCommand pending = pendingDockerCommands.get(commandId);
+                        if (pending != null) {
+                            if (nodeId == null || !nodeId.equals(pending.nodeId())) {
+                                LOG.warn("⚠ Ignoring DockerControlResult for command '{}' from unexpected node '{}' (expected '{}')",
+                                        commandId, nodeId, pending.nodeId());
+                            } else if (pendingDockerCommands.remove(commandId, pending)) {
+                                pending.future().complete(result);
+                            }
                         }
                     }
                     default -> { /* EVENT_NOT_SET — nothing to do */ }
@@ -1434,11 +1542,14 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
             @Override
             public void onError(Throwable t) {
                 if (nodeId != null) {
-                    dockerCommandRegistry.unregister(nodeId, safeObserver);
-                    // A disconnected node's last-known inventory would look live if left in place —
-                    // remove it rather than silently presenting stale data as current (see
-                    // NodeDockerStateRegistry's own Javadoc).
-                    dockerStateRegistry.remove(nodeId);
+                    if (dockerCommandRegistry.removeAndCheck(nodeId, safeObserver)) {
+                        // A disconnected node's last-known inventory would look live if left in place —
+                        // remove it rather than silently presenting stale data as current (see
+                        // NodeDockerStateRegistry's own Javadoc).
+                        dockerStateRegistry.remove(nodeId);
+                        failPendingDockerCommandsForNode(nodeId,
+                                new IllegalStateException("Docker-state channel for node '" + nodeId + "' disconnected: " + t.getMessage()));
+                    }
                     LOG.warn("🐳 Docker-state channel for node '{}' closed with error: {}", nodeId, t.getMessage());
                 }
             }
@@ -1446,11 +1557,14 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
             @Override
             public void onCompleted() {
                 if (nodeId != null) {
-                    dockerCommandRegistry.unregister(nodeId, safeObserver);
-                    dockerStateRegistry.remove(nodeId);
+                    if (dockerCommandRegistry.removeAndCheck(nodeId, safeObserver)) {
+                        dockerStateRegistry.remove(nodeId);
+                        failPendingDockerCommandsForNode(nodeId,
+                                new IllegalStateException("Docker-state channel for node '" + nodeId + "' closed"));
+                    }
                     LOG.info("🐳 Docker-state channel closed for node '{}'", nodeId);
                 }
-                responseObserver.onCompleted();
+                safeObserver.onCompleted();
             }
         };
     }
@@ -1506,7 +1620,8 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
                 ? java.util.UUID.randomUUID().toString() : request.getCommandId();
         DockerControlCommand withId = request.toBuilder().setCommandId(commandId).build();
         var future = new java.util.concurrent.CompletableFuture<DockerControlResult>();
-        pendingDockerCommands.put(commandId, future);
+        PendingDockerCommand pending = new PendingDockerCommand(request.getNodeId(), future);
+        pendingDockerCommands.put(commandId, pending);
 
         DockerControlResult result;
         try {
@@ -1519,7 +1634,7 @@ public class ControlPlaneServiceImpl extends ControlPlaneServiceGrpc.ControlPlan
             result = DockerControlResult.newBuilder().setCommandId(commandId).setOk(false)
                     .setMessage("Failed: " + e.getMessage()).build();
         } finally {
-            pendingDockerCommands.remove(commandId);
+            pendingDockerCommands.remove(commandId, pending);
             dockerControlConcurrencyLimiter.release();
         }
         responseObserver.onNext(result);

@@ -86,24 +86,24 @@ public final class TaskRegistry {
         return Optional.ofNullable(updated[0]);
     }
 
-    /** The node confirmed it started running the task. Dropped (returns empty) if fenced out. */
+    /** The node confirmed it started running the task. Dropped (returns empty) if fenced out or already terminal. */
     public Optional<TaskRecord> markRunning(String taskId, String reportingNodeId) {
         TaskRecord[] updated = new TaskRecord[1];
         tasks.computeIfPresent(taskId, (key, existing) -> {
-            if (!existing.getAssignedNodeId().equals(reportingNodeId)) {
-                return existing; // stale report — this task is no longer this node's to update
+            if (existing.getState().isTerminal() || !existing.getAssignedNodeId().equals(reportingNodeId)) {
+                return existing; // terminal or stale report — must not overwrite
             }
             return updated[0] = existing.withRunning();
         });
         return Optional.ofNullable(updated[0]);
     }
 
-    /** Records a successful result. Dropped (returns empty) if the reporting node no longer owns this task. */
+    /** Records a successful result. Dropped (returns empty) if fenced out or already terminal. */
     public Optional<TaskRecord> markCompleted(String taskId, String reportingNodeId, String resultJson) {
         long now = clock.getAsLong();
         TaskRecord[] updated = new TaskRecord[1];
         tasks.computeIfPresent(taskId, (key, existing) -> {
-            if (!existing.getAssignedNodeId().equals(reportingNodeId)) {
+            if (existing.getState().isTerminal() || !existing.getAssignedNodeId().equals(reportingNodeId)) {
                 return existing;
             }
             return updated[0] = existing.withCompleted(resultJson, now);
@@ -111,12 +111,12 @@ public final class TaskRegistry {
         return Optional.ofNullable(updated[0]);
     }
 
-    /** Records a failure. Dropped (returns empty) if the reporting node no longer owns this task. */
+    /** Records a failure. Dropped (returns empty) if fenced out or already terminal. */
     public Optional<TaskRecord> markFailed(String taskId, String reportingNodeId, String error) {
         long now = clock.getAsLong();
         TaskRecord[] updated = new TaskRecord[1];
         tasks.computeIfPresent(taskId, (key, existing) -> {
-            if (!existing.getAssignedNodeId().equals(reportingNodeId)) {
+            if (existing.getState().isTerminal() || !existing.getAssignedNodeId().equals(reportingNodeId)) {
                 return existing;
             }
             return updated[0] = existing.withFailed(error, now);
@@ -126,14 +126,17 @@ public final class TaskRegistry {
 
     /**
      * Marks a task as being proactively moved off its current node, ahead of the redispatch that
-     * actually reassigns it (see {@code ProactiveMigrator}). No fencing here — unlike
-     * {@code markRunning}/{@code markCompleted}/{@code markFailed}, this is never a report FROM a
-     * node; it is the server unilaterally deciding to move work, so there is no reporting identity to
-     * check against.
+     * actually reassigns it (see {@code ProactiveMigrator}). Refuses to move a terminal task
+     * ({@code COMPLETED} or {@code FAILED}) back to {@code MIGRATING}.
      */
     public Optional<TaskRecord> markMigrating(String taskId) {
         TaskRecord[] updated = new TaskRecord[1];
-        tasks.computeIfPresent(taskId, (key, existing) -> updated[0] = existing.withMigrating());
+        tasks.computeIfPresent(taskId, (key, existing) -> {
+            if (existing.getState().isTerminal()) {
+                return existing;
+            }
+            return updated[0] = existing.withMigrating();
+        });
         return Optional.ofNullable(updated[0]);
     }
 

@@ -1,17 +1,12 @@
-# Deployment for the SERVER side only: the control plane, its predictor, and
+# Deployment for the SERVER side only: the control plane, its AI predictor, and
 # Prometheus. This is one convenient way to self-host the coordinating server
-# (e.g. on a cloud VM) — it is deliberately not how nodes join the cluster.
+# (e.g. on a LAN main server or cloud VM) — it is not how physical worker laptops join.
 #
-# Real nodes are physical machines running the desktop app in "node" mode,
-# anywhere in the world, connecting to whatever address this control plane is
-# published at. They are not simulated containers, and this file does not
-# start any. See ARCHITECTURE.md for the connectivity model and
-# README.md's "Running across the internet" section for how a node actually
-# joins.
-#
-# There is no bundled web dashboard anymore — the desktop app is the one maintained interface for
-# both roles. The control plane still serves a small /api/nodes JSON endpoint (see the
-# control-plane service's published ports below) for anyone who wants to build their own frontend.
+# Real workers are physical machines running the Java agent (ROLE=agent) or desktop app
+# in "node" mode, connecting outbound to port 50051 on this server (zero inbound ports
+# required on workers). For the full stack including the Next.js Web UI + PostgreSQL 16,
+# use `docker compose -f docker-compose.full-stack.yml up --build`.
+# See ARCHITECTURE.md and PHYSICAL_MULTILAPTOP_RUNBOOK.md for multi-laptop setup.
 
 services:
   # ── Control Plane (Java gRPC server + API) ────────
@@ -55,7 +50,8 @@ services:
     networks:
       - nextgen-net
     depends_on:
-      - predictor
+      predictor:
+        condition: service_healthy
     healthcheck:
       # Uses the metrics endpoint rather than a bash /dev/tcp trick: the runtime
       # image is JRE-based and has no bash, so the old check could never pass.
@@ -84,6 +80,12 @@ services:
       # The trained model itself — a named volume so `docker compose exec predictor python
       # train_risk_model.py` persists what it writes across container recreates.
       - predictor-model:/app/model
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9091/metrics', timeout=3).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
     networks:
       - nextgen-net
 

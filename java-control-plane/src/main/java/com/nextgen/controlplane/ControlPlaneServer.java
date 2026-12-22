@@ -53,6 +53,8 @@ import java.time.Clock;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
@@ -71,9 +73,11 @@ public class ControlPlaneServer {
     private static final int DEFAULT_GRPC_PORT = 50051;
     private static final int DEFAULT_METRICS_PORT = 9090;
     private static final int DEFAULT_DASHBOARD_PORT = 8085;
-    /** A separate port from {@code GRPC_PORT} — the {@code RaftConsensus} service binds here, outside
-     * {@link MtlsPolicyInterceptor} entirely, since a peer replica presents no node certificate. */
-    private static final int DEFAULT_RAFT_PORT = 50052;
+    private static final int DEFAULT_WEB_PORT = 8080;
+    /** A separate port from {@code GRPC_PORT} and {@code PREDICTOR_PORT} (50052) — the
+     * {@code RaftConsensus} service binds here, outside {@link MtlsPolicyInterceptor} entirely,
+     * since a peer replica presents no node certificate. */
+    private static final int DEFAULT_RAFT_PORT = 50053;
 
     /** Guards against double-registering the registry collector if start() runs twice in one JVM. */
     private static volatile boolean collectorRegistered = false;
@@ -82,6 +86,7 @@ public class ControlPlaneServer {
         int grpcPort = EnvConfig.intValue("GRPC_PORT", DEFAULT_GRPC_PORT);
         int metricsPort = EnvConfig.intValue("METRICS_PORT", DEFAULT_METRICS_PORT);
         int dashboardPort = EnvConfig.intValue("DASHBOARD_PORT", DEFAULT_DASHBOARD_PORT);
+        int webPort = EnvConfig.intValue("SERVER_PORT", DEFAULT_WEB_PORT);
         long heartbeatTimeoutMs =
                 EnvConfig.longValue("HEARTBEAT_TIMEOUT_MS", HeartbeatMonitor.DEFAULT_TIMEOUT_MS);
         long heartbeatCheckMs =
@@ -171,15 +176,16 @@ public class ControlPlaneServer {
                             raft.node(), raftTimings.proposeTimeoutMs()));
         }
 
+        com.nextgen.controlplane.persistence.RegistrySnapshotStore snapshotStore = null;
         if (!raftEnabled) {
-            com.nextgen.controlplane.persistence.RegistrySnapshotStore snapshotStore =
-                    new com.nextgen.controlplane.persistence.RegistrySnapshotStore(registrySnapshotFile,
-                            taskRegistry, jobRegistry,
-                            EnvConfig.longValue("REGISTRY_SNAPSHOT_INTERVAL_MS", 5_000L));
+            snapshotStore = new com.nextgen.controlplane.persistence.RegistrySnapshotStore(registrySnapshotFile,
+                    taskRegistry, jobRegistry,
+                    EnvConfig.longValue("REGISTRY_SNAPSHOT_INTERVAL_MS", 5_000L));
             Thread registrySnapshotThread = new Thread(snapshotStore, "registry-snapshot");
             registrySnapshotThread.setDaemon(true);
             registrySnapshotThread.start();
         }
+        final com.nextgen.controlplane.persistence.RegistrySnapshotStore finalSnapshotStore = snapshotStore;
 
         HeuristicNodeCapacityScorer capacityScorer = new HeuristicNodeCapacityScorer(
                 EnvConfig.doubleValue("CAPACITY_CPU_CORE_WEIGHT", HeuristicNodeCapacityScorer.DEFAULT_CPU_CORE_WEIGHT),
@@ -308,7 +314,7 @@ public class ControlPlaneServer {
 
         ProactiveMigrator migrator = new ProactiveMigrator(
                 serviceImpl.taskRegistry(), serviceImpl.taskDispatcher(), serviceImpl.channelRegistry(),
-                registry, new RoundRobinScheduler(), serviceImpl.jobCoordinator());
+                registry, new RoundRobinScheduler(), serviceImpl.jobCoordinator(), writer);
 
         // Start risk monitor daemon — the predictive counterpart to the heartbeat monitor above.
         Thread riskMonitorThread = new Thread(
@@ -332,21 +338,18 @@ public class ControlPlaneServer {
         // API endpoint for live node data — 503s with a leader hint on a follower
         dashboardServer.createContext("/api/nodes", new DashboardApiHandler(registry, raft.node()));
 
-        // Root handler: redirect all non-API web traffic to Spring Boot dashboard on port 8080
+        // Root handler: redirect all non-API web traffic to configured Spring Boot dashboard port
         dashboardServer.createContext("/", exchange -> {
             String path = exchange.getRequestURI().getPath();
             if (path.startsWith("/api/nodes")) {
                 return; // Handled by /api/nodes handler
             }
-            String hostHeader = exchange.getRequestHeaders().getFirst("Host");
-            String clientHost = "localhost";
-            if (hostHeader != null && !hostHeader.isBlank()) {
-                clientHost = hostHeader.contains(":") ? hostHeader.substring(0, hostHeader.indexOf(':')) : hostHeader;
-            }
-            String targetLocation = "http://" + clientHost + ":8080/";
+            String clientHost = extractRedirectHost(exchange.getRequestHeaders().getFirst("Host"));
+            String targetLocation = "http://" + clientHost + ":" + webPort + "/";
+            String safeLocation = escapeHtml(targetLocation);
             byte[] responseBytes = ("<!DOCTYPE html><html><head><meta http-equiv='refresh' content='0;url="
-                    + targetLocation + "'></head><body>Redirecting to Control Plane Dashboard: <a href='"
-                    + targetLocation + "'>" + targetLocation + "</a></body></html>").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    + safeLocation + "'></head><body>Redirecting to Control Plane Dashboard: <a href='"
+                    + safeLocation + "'>" + safeLocation + "</a></body></html>").getBytes(java.nio.charset.StandardCharsets.UTF_8);
 
             exchange.getResponseHeaders().set("Location", targetLocation);
             exchange.getResponseHeaders().set("Content-Type", "text/html; charset=UTF-8");
@@ -369,7 +372,17 @@ public class ControlPlaneServer {
         QueuedTaskReconciler queuedTaskReconciler = new QueuedTaskReconciler(
                 taskRegistry, registry, serviceImpl.taskDispatcher(), new RoundRobinScheduler(), writer);
 
+        ExecutorService leadershipCallbackExecutor = null;
         if (raftEnabled) {
+            // Dispatch leadership callbacks off Raft's tick/replicator threads so blocking
+            // propose().get() calls in token minting or queued-task reconciliation can never stall
+            // heartbeats or elections.
+            leadershipCallbackExecutor = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "raft-leadership-callback");
+                t.setDaemon(true);
+                return t;
+            });
+            ExecutorService callbackExec = leadershipCallbackExecutor;
             // A follower can't issue tokens (enrolment is leader-gated below, same as certificate
             // issuance) or accept its own dispatches — both re-run every time THIS replica newly wins
             // an election, not just once at process start. Stage II: EnrollmentTokenStore's
@@ -377,10 +390,10 @@ public class ControlPlaneServer {
             // leader is already known to whichever replica wins the NEXT election too — re-minting here
             // is now a defense-in-depth refresh for the configured node ids, not the only mechanism
             // keeping a freshly-elected leader from being stuck with zero valid tokens.
-            raft.node().onLeadershipChange(status -> {
-            if (!status.isLeader()) {
-                serviceImpl.closeLeaderLocalStreams(status);
-            }
+            raft.node().onLeadershipChange(status -> callbackExec.execute(() -> {
+                if (!status.isLeader()) {
+                    serviceImpl.closeLeaderLocalStreams(status);
+                }
                 if (status.isLeader()) {
                     becameLeaderAtMillis.set(System.currentTimeMillis());
                     mintConfiguredTokens(tokenStore);
@@ -388,10 +401,11 @@ public class ControlPlaneServer {
                 } else {
                     becameLeaderAtMillis.set(Long.MAX_VALUE);
                 }
-            });
+            }));
         } else {
             mintConfiguredTokens(tokenStore);
         }
+        final ExecutorService finalLeadershipCallbackExecutor = leadershipCallbackExecutor;
 
         Server grpcServer =
                 buildGrpcServer(grpcPort, serviceImpl, securityPolicy, ca, tokenStore, raft.node()).start();
@@ -402,7 +416,7 @@ public class ControlPlaneServer {
             LOG.info("  🗳️ Raft consensus port {} (node '{}', peers: {})", raftPort, raftNodeId, raftMembers);
         }
         LOG.info("  🌐 LAN IPs (use these from other laptops):");
-        printLanIps();
+        printLanIps(webPort);
         LOG.info("══════════════════════════════════════════════════");
 
         // ── Spring Boot REST API + DB + WebSocket ─────────────────────────────
@@ -417,31 +431,43 @@ public class ControlPlaneServer {
 
         // Start LAN discovery beacon on UDP port 50055 for Google Quick Share / AirDrop nearby discovery
         com.nextgen.controlplane.discovery.LanDiscoveryBeacon.getInstance().start(
-                grpcPort, 8080, EnvConfig.stringValue("CLUSTER_NAME", "Next-Gen Control Plane"));
+                grpcPort, webPort, EnvConfig.stringValue("CLUSTER_NAME", "Next-Gen Control Plane"));
 
-        LOG.info("  💻 Web Dashboard:   http://localhost:8080/ (also on http://localhost:{}/)", dashboardPort);
-        LOG.info("  🌍 REST API:        http://localhost:8080/api/v1");
+        LOG.info("  💻 Web Dashboard:   http://localhost:{}/ (also on http://localhost:{}/)", webPort, dashboardPort);
+        LOG.info("  🌍 REST API:        http://localhost:{}/api/v1", webPort);
         LOG.info("  📡 LAN Discovery:   UDP 50055 (Quick Share beacon active)");
-        LOG.info("  🔌 WebSocket (STOMP) ws://localhost:8080/ws");
+        LOG.info("  🔌 WebSocket (STOMP) ws://localhost:{}/ws", webPort);
         LOG.info("  📊 Node JSON API:   http://localhost:{}/api/nodes", dashboardPort);
         LOG.info("══════════════════════════════════════════════════");
+
+        final MLRiskScorer mlRiskScorer = (riskScorer instanceof MLRiskScorer ml) ? ml : null;
 
         // Graceful shutdown hook
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             LOG.info("Shutting down ControlPlane server...");
             com.nextgen.controlplane.discovery.LanDiscoveryBeacon.getInstance().stop();
-            grpcServer.shutdown();
-            if (raft.consensusServer() != null) {
-                raft.consensusServer().shutdown();
+            if (finalSnapshotStore != null) {
+                finalSnapshotStore.snapshotNow();
             }
+            if (finalLeadershipCallbackExecutor != null) {
+                finalLeadershipCallbackExecutor.shutdownNow();
+            }
+            shutdownGrpcServer(grpcServer, "gRPC");
+            shutdownGrpcServer(raft.consensusServer(), "Raft consensus");
             if (raft.node() != null) {
                 raft.node().close();
             }
             if (raft.transport() != null) {
                 raft.transport().shutdown();
             }
+            if (mlRiskScorer != null) {
+                mlRiskScorer.close();
+            }
+            serviceImpl.closePredictorChannel();
+            serviceImpl.portRelayManager().close();
             dashboardServer.stop(2);
             metricsServer.close();
+            com.nextgen.controlplane.spring.ControlPlaneSpringApp.closeSpringContext();
             LOG.info("ControlPlane server stopped.");
         }));
 
@@ -527,12 +553,9 @@ public class ControlPlaneServer {
      * writes to {@code serial.txt}/{@code index.txt} under a JVM-local {@code synchronized} lock, which
      * three independent JVMs sharing those files would otherwise race on. Routing every issuance through
      * one replica at a time removes the race without needing any change to {@code CertificateAuthority}
-     * itself. <b>Scope cut, stated plainly:</b> the enrolment TOKEN store itself is NOT Raft-replicated —
-     * it stays leader-local, in-memory, exactly as today — so a token minted by a since-superseded leader
-     * is not honoured by a new one; {@code ControlPlaneServer.start()} re-mints configured tokens on
-     * every become-leader edge specifically to keep that gap from stranding an unenrolled node
-     * indefinitely. Full token replication (mint/consume as a linearizable Raft command) is real,
-     * named future work, not silently left inconsistent.
+     * itself. Enrolment token minting and consumption are Raft-replicated via
+     * {@link com.nextgen.controlplane.raft.RaftEnrollmentTokenReplicator}; {@code ControlPlaneServer.start()}
+     * additionally re-mints configured tokens on every become-leader edge as a defense-in-depth refresh.
      *
      * <p>{@code null} (every call site except {@code ControlPlaneServer.start()} under Raft) preserves
      * the interceptor chain exactly as it was before this parameter existed — the strongest possible
@@ -676,7 +699,54 @@ public class ControlPlaneServer {
 
     private static volatile boolean pkiGaugeRegistered = false;
 
-    private static void printLanIps() {
+    private static void shutdownGrpcServer(Server server, String label) {
+        if (server == null) {
+            return;
+        }
+        server.shutdown();
+        try {
+            if (!server.awaitTermination(5, TimeUnit.SECONDS)) {
+                LOG.warn("{} server did not terminate within 5s; forcing shutdownNow()", label);
+                server.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            server.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    static String extractRedirectHost(String hostHeader) {
+        if (hostHeader == null || hostHeader.isBlank()) {
+            return "localhost";
+        }
+        String sanitized = hostHeader.trim().replaceAll("[\\r\\n]", "");
+        if (sanitized.isEmpty()) {
+            return "localhost";
+        }
+        if (sanitized.startsWith("[")) {
+            int close = sanitized.indexOf(']');
+            return close > 0 ? sanitized.substring(0, close + 1) : "localhost";
+        }
+        int firstColon = sanitized.indexOf(':');
+        if (firstColon < 0) {
+            return sanitized;
+        }
+        // Multiple colons without brackets indicates a bare IPv6 literal.
+        if (sanitized.indexOf(':', firstColon + 1) >= 0) {
+            return "[" + sanitized + "]";
+        }
+        return sanitized.substring(0, firstColon);
+    }
+
+    private static String escapeHtml(String value) {
+        return value.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
+    }
+
+    private static void printLanIps(int webPort) {
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces.hasMoreElements()) {
@@ -697,7 +767,7 @@ public class ControlPlaneServer {
                 while (addresses.hasMoreElements()) {
                     InetAddress addr = addresses.nextElement();
                     if (addr.getHostAddress().contains(":")) continue; // skip IPv6
-                    LOG.info("     → Dashboard UI: http://{}:8080/ (or http://{}:{}/)", addr.getHostAddress(), addr.getHostAddress(), EnvConfig.intValue("DASHBOARD_PORT", 8085));
+                    LOG.info("     → Dashboard UI: http://{}:{}/ (or http://{}:{}/)", addr.getHostAddress(), webPort, addr.getHostAddress(), EnvConfig.intValue("DASHBOARD_PORT", 8085));
                     LOG.info("     → Worker gRPC:  {}:{}", addr.getHostAddress(), EnvConfig.intValue("GRPC_PORT", 50051));
                 }
             }

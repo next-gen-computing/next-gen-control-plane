@@ -53,6 +53,16 @@ NG.ws = {
 
         let socket = null;
         let closed = false;
+        let retryScheduled = false;
+
+        function scheduleReconnect() {
+            if (closed || retryScheduled) return;
+            retryScheduled = true;
+            setTimeout(() => {
+                retryScheduled = false;
+                connect();
+            }, 1000);
+        }
 
         function connect() {
             if (closed) return;
@@ -66,15 +76,9 @@ NG.ws = {
                 }
             };
             socket.onerror = () => {
-                if (!closed) {
-                    setTimeout(connect, 1000);
-                }
+                if (socket) socket.close();
             };
-            socket.onclose = () => {
-                if (!closed) {
-                    setTimeout(connect, 1000);
-                }
-            };
+            socket.onclose = scheduleReconnect;
         }
 
         connect();

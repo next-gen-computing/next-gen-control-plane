@@ -3,6 +3,7 @@ package com.nextgen.controlplane.spring;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.ComponentScan;
 
 /**
@@ -35,6 +36,7 @@ import org.springframework.context.annotation.ComponentScan;
 })
 public class ControlPlaneSpringApp {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ControlPlaneSpringApp.class);
+    private static volatile ConfigurableApplicationContext springContext;
 
     /**
      * Called from {@link com.nextgen.controlplane.ControlPlaneServer#start()} once the gRPC
@@ -47,8 +49,8 @@ public class ControlPlaneSpringApp {
             try {
                 LOG.info("Starting Spring Boot REST API + DB context...");
                 SpringApplication app = new SpringApplication(ControlPlaneSpringApp.class);
-                app.setRegisterShutdownHook(true);
-                app.run(args);
+                app.setRegisterShutdownHook(false);
+                springContext = app.run(args);
                 LOG.info("✅ Spring Boot REST API + DB + WebSocket context started successfully");
             } catch (Throwable t) {
                 LOG.error("Spring Boot context initialization failed (gRPC server and core control plane remain operational): {}",
@@ -57,5 +59,18 @@ public class ControlPlaneSpringApp {
         }, "spring-context-bootstrap");
         springThread.setDaemon(true);
         springThread.start();
+    }
+
+    /** Closes the embedded Spring Boot context if it has been started. Safe to call multiple times. */
+    public static void closeSpringContext() {
+        ConfigurableApplicationContext ctx = springContext;
+        springContext = null;
+        if (ctx != null) {
+            try {
+                ctx.close();
+            } catch (Throwable t) {
+                LOG.warn("Error closing Spring Boot context: {}", t.getMessage());
+            }
+        }
     }
 }

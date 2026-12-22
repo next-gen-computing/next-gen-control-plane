@@ -5,7 +5,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -49,24 +52,42 @@ public class AuditRepository {
 
     /** Paginated query — newest first. */
     public List<Map<String, Object>> findAll(int page, int size) {
-        int offset = page * size;
-        return jdbc.queryForList(
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(500, size));
+        int offset = safePage * safeSize;
+        return normalizeRows(jdbc.queryForList(
                 "SELECT * FROM audit_log ORDER BY occurred_at DESC LIMIT ? OFFSET ?",
-                size, offset);
+                safeSize, offset));
     }
 
     public List<Map<String, Object>> findByEntity(String entityType, String entityId, int page, int size) {
-        int offset = page * size;
-        return jdbc.queryForList(
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(500, size));
+        int offset = safePage * safeSize;
+        return normalizeRows(jdbc.queryForList(
                 "SELECT * FROM audit_log WHERE entity_type = ? AND entity_id = ? ORDER BY occurred_at DESC LIMIT ? OFFSET ?",
-                entityType, entityId, size, offset);
+                entityType, entityId, safeSize, offset));
     }
 
     public List<Map<String, Object>> findByActor(String actorId, int page, int size) {
-        int offset = page * size;
-        return jdbc.queryForList(
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(500, size));
+        int offset = safePage * safeSize;
+        return normalizeRows(jdbc.queryForList(
                 "SELECT * FROM audit_log WHERE actor_id = ? ORDER BY occurred_at DESC LIMIT ? OFFSET ?",
-                actorId, size, offset);
+                actorId, safeSize, offset));
+    }
+
+    private static List<Map<String, Object>> normalizeRows(List<Map<String, Object>> rows) {
+        List<Map<String, Object>> out = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> normalized = new LinkedHashMap<>();
+            for (Map.Entry<String, Object> e : row.entrySet()) {
+                normalized.put(e.getKey().toLowerCase(Locale.ROOT), e.getValue());
+            }
+            out.add(normalized);
+        }
+        return out;
     }
 
     public long count() {

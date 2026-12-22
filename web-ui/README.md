@@ -25,6 +25,7 @@ The `web-ui` module delivers the browser-based operator control panel for **Next
 | `/` | [`app/page.tsx`](src/app/page.tsx) | Real-time cluster KPIs, custom SVG CPU & Memory utilization sparklines (`/api/v1/cluster/stats`), and node cards (`/api/v1/nodes`) |
 | `/nodes` | [`app/nodes/`](src/app/nodes/) | Hardware specs, stale telemetry indicators (`cpuStale` / `memoryStale`), heartbeat age, and health status |
 | `/jobs` | [`app/jobs/`](src/app/jobs/) | Distributed compute job submissions, capacity-weighted task slicing, and completion tracking |
+| `/submit` | [`app/submit/`](src/app/submit/) | Folder/script workload runner and one-click **Prime Number Demo** (`PRIME_COUNT_RANGE` with presets) |
 | `/tasks` | [`app/tasks/`](src/app/tasks/) | Sub-task execution state transitions, node assignments, and migration telemetry |
 | `/audit` | [`app/audit/`](src/app/audit/) | Enrollment, certificate issuance/revocation, and cluster audit event stream |
 
@@ -49,6 +50,7 @@ The `web-ui` module delivers the browser-based operator control panel for **Next
    npm install
    npm run dev
    ```
+   **What these commands do:** Enters `web-ui/`, installs the locked npm dependencies declared in `package-lock.json` (`npm install`), and launches the Next.js development server with hot reload on `http://localhost:3000` (`npm run dev`). Use `npm.cmd` on Windows PowerShell if `npm.ps1` is blocked.
 3. Configure custom backend URL if needed (`NEXT_PUBLIC_API_BASE`, default resolves via `src/lib/utils.ts` against port `8080`), then visit [`http://localhost:3000`](http://localhost:3000).
 
 ### Production & Full-Stack Compose
@@ -57,3 +59,5 @@ The `web-ui` module delivers the browser-based operator control panel for **Next
 # Build & launch PostgreSQL 16 + Spring Boot 3.5.16 + Next.js 16.5.1 + Prometheus
 docker compose -f ../docker-compose.full-stack.yml up -d --build
 ```
+
+**What this command does:** Points Docker Compose at the repository root's full-stack file (`-f ../docker-compose.full-stack.yml`), rebuilds the service images (`--build`), and starts PostgreSQL 16, the Java Control Plane, and the Next.js production Web UI detached in the background (`up -d`).

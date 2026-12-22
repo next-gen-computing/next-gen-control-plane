@@ -98,7 +98,10 @@ public final class PortRelayManager implements Runnable {
             try {
                 ServerSocket socket = new ServerSocket(port);
                 RelayEntry entry = new RelayEntry(key, socket, clock.getAsLong());
-                entries.put(key, entry);
+                RelayEntry displaced = entries.put(key, entry);
+                if (displaced != null) {
+                    displaced.close();
+                }
                 LOG.info("🔀 Reserved relay port {} for '{}'", port, key);
                 return port;
             } catch (IOException e) {
@@ -366,5 +369,13 @@ public final class PortRelayManager implements Runnable {
             }
             backends.clear();
         }
+    }
+
+    /** Closes all reserved relay listeners and active tunnels (idempotent shutdown hook). */
+    public void close() {
+        for (RelayEntry entry : List.copyOf(entries.values())) {
+            entry.close();
+        }
+        entries.clear();
     }
 }

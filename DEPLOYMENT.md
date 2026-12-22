@@ -72,6 +72,8 @@ ROLE=server TLS_ENABLED=false SPRING_PROFILES_ACTIVE=dev METRICS_PORT=9090 \
 java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar
 ```
 
+**What these commands do:** Launches the Control Plane server from the shaded fat JAR in local plaintext dev mode (`ROLE=server` runs gRPC `:50051` + Spring Boot UI `:8080`, `TLS_ENABLED=false` disables mTLS certificates, `SPRING_PROFILES_ACTIVE=dev` uses in-memory H2 instead of PostgreSQL, and `METRICS_PORT=9090` exposes Prometheus metrics). PowerShell uses `$env:VAR = "..."` while Bash prefixes the command inline.
+
 Wait until you see:
 - `ControlPlane gRPC server RUNNING on port 50051`
 - `Started application ...` (`Spring Boot REST API` on `:8080`)
@@ -103,6 +105,8 @@ ROLE=agent NODE_ID=local-worker-2 CONTROL_PLANE_HOST=localhost CONTROL_PLANE_POR
 java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar
 ```
 
+**What these commands do:** Starts two independent worker agents on the same laptop (`ROLE=agent`). Each worker uses a unique `NODE_ID` and `NODE_METRICS_PORT` (`9191`, `9192`) so their identities and Prometheus endpoints do not collide, then dials outbound to `CONTROL_PLANE_HOST:CONTROL_PLANE_PORT` (`localhost:50051`) with `TLS_ENABLED=false`. Terminal 3 in the PowerShell snippet shows the equivalent `-D<KEY>=<VALUE>` JVM system-property syntax.
+
 ### Step 3 — Verify Connectivity & Endpoints
 
 ```powershell
@@ -118,6 +122,11 @@ curl -s http://localhost:8080/api/v1/nodes | jq
 curl -s http://localhost:8085/api/nodes | jq
 curl -s http://localhost:9090/metrics | grep controlplane_
 ```
+
+**What these commands do:** Sends HTTP GET checks to confirm the running server responds correctly:
+- `:8080/api/v1/nodes` returns the Spring Boot REST list of registered worker nodes, live CPU/RAM, and active tasks.
+- `:8085/api/nodes` queries the lightweight legacy JSON endpoint.
+- `:9090/metrics` checks the Prometheus scrape endpoint and filters for `controlplane_` metrics (PowerShell `Invoke-RestMethod` parses JSON directly; Bash `curl -s` fetches silently and pipes to `jq` / `grep`).
 
 ---
 
@@ -165,6 +174,11 @@ SPRING_PROFILES_ACTIVE=dev \
 java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar
 ```
 
+**What these commands do:**
+- `ipconfig | Select-String "IPv4"` (Windows) or `hostname -I` (Linux/macOS) prints the server laptop's LAN/hotspot IP address so workers know where to connect.
+- `New-NetFirewallRule ... -LocalPort 50051,8080,8085 -Protocol TCP -Action Allow` opens inbound TCP ports on the **server laptop only** (`50051` gRPC, `8080` Web UI/REST, `8085` legacy JSON). Workers need zero inbound rules.
+- Starting the server with `TLS_ENABLED=true` turns on EC P-256 mTLS; `TLS_SAN_HOSTS` embeds valid IP/DNS Subject Alternative Names into the generated server certificate; `ENROLLMENT_TOKENS` authorizes node IDs `laptop-win` and `laptop-mac` and prints a unique single-use secret for each ID at boot.
+
 Look for the minted secrets in the server console:
 
 ```text
@@ -196,6 +210,8 @@ NEXTGEN_ENROLLMENT_TOKEN="<PASTE-PRINTED-SECRET-FOR-laptop-mac>" \
 java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar
 ```
 
+**What these commands do:** Joins a physical worker laptop (`NODE_ID`) over encrypted mTLS (`TLS_ENABLED=true`) to the server's LAN IP (`CONTROL_PLANE_HOST:CONTROL_PLANE_PORT`). `NEXTGEN_CA_CERT` pins the out-of-band public root CA certificate to prevent TOFU/MITM attacks, and `NEXTGEN_ENROLLMENT_TOKEN` authenticates the one-time certificate enrollment request using the secret printed by the server.
+
 > [!TIP]
 > **Running multiple enrolled workers on the SAME laptop for mTLS testing?** Give each worker its own credential directory with `$env:NEXTGEN_AGENT_PKI_DIR = ".\pki-w2"` (default `~/.nextgen/agent`) so agents do not overwrite each other's issued `node.key` / `node.crt`.  
 > **Zero-Trust Quarantine Mode (`SECURITY_ENFORCE_ADMISSION=true`):** Set `SECURITY_ENFORCE_ADMISSION=true` on the server to hold remote non-loopback nodes in `PENDING_APPROVAL` until approved in the Radar Console or via `POST /api/v1/discovery/approve-request`. Once initial workers finish enrolling, set `ENROLLMENT_ENABLED=false` to reject further anonymous `Enroll` calls without disrupting active mTLS streams.
@@ -220,6 +236,7 @@ Deploy workers across home broadband (`100.64.0.0/10` CGNAT) or campus networks 
    SPRING_DATASOURCE_PASSWORD=<STRONG_DB_PASSWORD> \
    java -jar java-control-plane/target/control-plane-1.0-SNAPSHOT-all.jar
    ```
+   **What this command does:** Starts a production-style cloud Control Plane server with mTLS (`TLS_ENABLED=true`), DNS/IP SANs (`TLS_SAN_HOSTS`), pre-authorized worker IDs (`ENROLLMENT_TOKENS`), persistent directories for CA keys and uploaded build contexts (`NEXTGEN_PKI_DIR`, `NEXTGEN_DATA_DIR`), and an external PostgreSQL database (`SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD`).
 4. Distribute `ca.crt` and each node's printed single-use token out-of-band, then start remote workers with `CONTROL_PLANE_HOST=control.mycluster.org` and `TLS_ENABLED=true`. Keepalives (`30s`/`10s`) hold connections open across NAT tables cleanly.
 
 ---
@@ -238,6 +255,8 @@ java -jar cli/target/nextgen-cli-1.0-SNAPSHOT.jar enrol \
   --ca-cert ./ca.crt \
   --token <PRINTED-TOKEN>
 ```
+
+**What this command does:** Runs the `nx` CLI `enrol` subcommand to generate a local EC keypair, verify the server against `--ca-cert ./ca.crt`, exchange your single-use `--token` over gRPC (`--control-plane`), and store the signed mTLS client certificate in `~/.nextgen/cli` (`NEXTGEN_CLI_DIR`).
 
 ### Step 2 — Common CLI Commands
 
@@ -266,6 +285,13 @@ java -jar cli/target/nextgen-cli-1.0-SNAPSHOT.jar rollback <JOB_ID> --control-pl
 java -jar cli/target/nextgen-cli-1.0-SNAPSHOT.jar down <JOB_ID> --control-plane localhost:50051
 ```
 
+**What these commands do:**
+- `nodes` prints registered worker nodes, hardware specs, and health/risk status (add `--tls` when the server enforces mTLS).
+- `up <compose-file> --project demo --build` parses the Docker Compose YAML, ships the build context tarball with SHA-256 verification (`--build`), schedules services across Docker-capable workers, and prints `<JOB_ID>`.
+- `ps <JOB_ID>` displays current container/job state; `logs <JOB_ID> --follow` streams live build and container logs continuously (`--follow`).
+- `update <JOB_ID> <compose-file>` performs a sequential rolling update of existing job services; `rollback <JOB_ID>` reverts to the previous saved deployment revision.
+- `down <JOB_ID>` stops and cleans up all deployed containers for that job across the worker fleet.
+
 Additional supported CLI commands implemented in [`Cli.java`](cli/src/main/java/com/nextgen/cli/Cli.java):
 - `container ls`, `container <start|stop|restart|rm> <node-id> <container-id>`
 - `images`, `images <pull|rm> <node-id> <image-ref>`, `images tag <node-id> <source-ref> <target-ref>`
@@ -291,6 +317,8 @@ java -Dcontrol.plane.host=localhost -Dcontrol.plane.port=50051 `
      -jar .\desktop-ui\target\desktop-ui-1.0-SNAPSHOT.jar
 ```
 
+**What these commands do:** Launches the JavaFX 21 Desktop Operator App pointed at the Control Plane gRPC endpoint specified by `-Dcontrol.plane.host` and `-Dcontrol.plane.port`. Option A builds/runs from source via the `javafx:run` Maven plugin on module `desktop-ui` (`-pl desktop-ui`); Option B launches the pre-built standalone fat JAR directly without requiring Maven.
+
 For multi-node Raft endpoints, pass `-DCONTROL_PLANE_ENDPOINTS=host1:50051,host2:50051,host3:50051` (or set `$env:CONTROL_PLANE_ENDPOINTS`).
 
 ---
@@ -300,7 +328,13 @@ For multi-node Raft endpoints, pass `-DCONTROL_PLANE_ENDPOINTS=host1:50051,host2
 Control Plane exposes **two** browser UI options whenever `ROLE=server` runs:
 
 1. **Zero-Dependency Built-in Web UI (Always Running on `:8080`):**  
-   Open [`http://localhost:8080/`](http://localhost:8080/) right after the server starts (served directly from Spring Boot static assets; legacy JSON API sits at `http://localhost:8085/api/nodes` and Spring REST endpoints live under `/api/v1/{nodes,jobs,tasks,audit,topology,discovery}`). Supports live folder/script upload (`POST /api/v1/tasks/custom/execute`) executed capacity-weighted across connected gRPC workers.
+   Open [`http://localhost:8080/dashboard`](http://localhost:8080/dashboard) right after the server starts. Each view is served on its own dedicated route (legacy JSON API sits at `http://localhost:8085/api/nodes` and Spring REST endpoints live under `/api/v1/{nodes,jobs,tasks,audit,topology,discovery}`):
+   - [`/dashboard`](http://localhost:8080/dashboard) (also `/`, `/ui`) — KPI overview, 3D cluster topology canvas, Quick Distributed Prime Demo, and recent jobs.
+   - [`/prime`](http://localhost:8080/prime) — Dedicated **Distributed Prime Number Calculation Demo** (`PRIME_COUNT_RANGE` with `100K`–`10M` presets, live shard tracking, cancel, and proactive-migration probe).
+   - [`/workloads`](http://localhost:8080/workloads) (also `/tasks`) — Custom folder/script/dataset runner (`POST /api/v1/tasks/custom/execute`) with capacity-weighted share preview, 4s Predictor status, and SHA-256 verification.
+   - [`/nodes`](http://localhost:8080/nodes) (also `/fleet`) — Live worker fleet table, CPU/RAM, risk score, and active task timers.
+   - [`/scanner`](http://localhost:8080/scanner) (also `/radar`) — Interactive 3D green radar scanner, pending Zero-Trust join requests, and copyable `ROLE=agent` join commands.
+   - [`/logs`](http://localhost:8080/logs) (also `/events`) — Cluster audit events and multi-laptop connection guide.
 2. **Next.js `16.5.1` + React `19.3` Web Dashboard (`web-ui/` on `:3000` or Hosted Anywhere):**
    ```powershell
    # Option A — Self-hosted / local Next.js against Control Plane REST API on :8080
@@ -309,6 +343,7 @@ Control Plane exposes **two** browser UI options whenever `ROLE=server` runs:
    npm.cmd run build    # Produces standalone build (.next/standalone)
    npm.cmd run start    # Opens http://localhost:3000
    ```
+   **What these commands do:** Enters `web-ui/`, downloads locked npm packages (`npm.cmd install`), compiles the optimized production Next.js bundle into `.next/standalone` (`npm.cmd run build`), and starts the production web server on `http://localhost:3000` (`npm.cmd run start`).
    - **Real-World Workload Runner (`/submit`):** Upload folders/scripts (`.py`, `.java`, `.jar`, `.js`, `.sh`, `.csv`, `.json`) or submit distributed `PRIME_COUNT_RANGE` jobs across selected worker nodes (`Auto Capacity Split`, `Single`, `Subset`, or `Local Controller`) with live per-node timers, SHA-256 verification, and cancellation.
    - **Public / Remote Cloud Deployment (Vercel, Netlify, Docker `web-ui/Dockerfile`, VPS):** Deploy `web-ui/` anywhere with no hardcoded rebuild required—operators can pass `?api=https://your-control-plane.example.com` in the URL or change the target cluster REST endpoint dynamically in the sidebar (`🌐`) or Connection Diagnostics modal. Place `:8080` behind a TLS-terminating, authenticating reverse proxy before public exposure (see [SECURITY.md](SECURITY.md)).
 
@@ -326,6 +361,8 @@ pip install -r requirements.txt
 python predictor_service.py    # Listens gRPC :50052 & Prometheus :9091
 ```
 
+**What these commands do:** Moves into `python-predictor/`, installs the pinned Python ML/gRPC libraries (`requirements.txt`), and starts the gRPC risk-prediction microservice listening on `:50052` (inference RPCs) and `:9091` (Prometheus metrics).
+
 > [!NOTE]
 > On cold start (especially Windows Defender scan paths), importing `torch` + `xgboost` takes **~25–35 seconds** before ports `:50052` and `:9091` begin listening. Wait for the `PredictorService running on port 50052` startup log before judging readiness.
 
@@ -341,6 +378,8 @@ $env:PREDICTOR_PORT = "50052"
 # $env:RISK_SNAPSHOT_LOGGING_ENABLED = "true"
 java -jar .\java-control-plane\target\control-plane-1.0-SNAPSHOT-all.jar
 ```
+
+**What this command does:** Starts the Control Plane server in dev mode (`SPRING_PROFILES_ACTIVE=dev`) with Layer-2 ML failure-risk scoring turned on (`ML_RISK_SCORER_ENABLED=true`), pointing its 500 ms circuit-broken gRPC client at the Python Predictor running on `127.0.0.1:50052`. Uncomment `RISK_SNAPSHOT_LOGGING_ENABLED="true"` to append labeled telemetry snapshots for retraining.
 
 Verify `:9091/metrics` increments `prediction_requests_total` once workers connect and enter the 4-second `RiskMonitor` sweep.
 
@@ -359,6 +398,8 @@ $env:NEXTGEN_PKI_DIR = (Resolve-Path .\raft_pki).Path
 java -jar .\java-control-plane\target\control-plane-1.0-SNAPSHOT-all.jar
 ```
 
+**What these commands do:** Creates empty directories for shared PKI certificates (`.\raft_pki`) and Raft WAL storage (`.\raft_wal`), then runs the JAR once in `ROLE="pki-init"` mode to initialize the shared root CA and metadata atomically before the three Raft replicas boot (preventing a race condition where replicas overwrite each other's CA).
+
 Start the 3 replicas in separate terminals (with unique gRPC, Raft, Metrics, Dashboard, and Spring ports when sharing localhost):
 
 ```powershell
@@ -375,6 +416,8 @@ java -DROLE=server -DRAFT_ENABLED=true -DRAFT_NODE_ID=cp-1 -DRAFT_PORT=51052 `
 # Terminal 3 (cp-3) -> increment ports: 50071 gRPC, 51054 Raft, 9093, 8087, 8083
 ```
 
+**What this command does:** Starts Raft replica `cp-1` with embedded 3-node consensus (`RAFT_ENABLED=true`, `RAFT_NODE_ID=cp-1`). `RAFT_PEERS` lists all three peers' internal Raft ports (`51052–51054`), `RAFT_ADVERTISED_ADDRESS` publishes this replica's client gRPC address for leader redirects, `RAFT_DIR` stores CRC32 write-ahead logs (`log.wal`) and fsynced votes (`state.meta`), and the remaining `-D` flags assign unique local ports (`GRPC_PORT`, `METRICS_PORT`, `DASHBOARD_PORT`, `SERVER_PORT`).
+
 Connect workers using comma-separated **`CONTROL_PLANE_ENDPOINTS`**:
 
 ```powershell
@@ -385,6 +428,8 @@ $env:NODE_METRICS_PORT = "9191"
 $env:TLS_ENABLED = "false"
 java -jar .\java-control-plane\target\control-plane-1.0-SNAPSHOT-all.jar
 ```
+
+**What this command does:** Connects worker `raft-worker-1` to the 3-node Raft cluster using a comma-separated candidate list (`CONTROL_PLANE_ENDPOINTS`). If a follower rejects the connection or the active leader dies, the worker automatically follows `NOT_LEADER` redirects and reconnects to the newly elected leader.
 
 Killing the active leader triggers automatic election failover (~`916 ms` chaos benchmark mean); surviving followers step up, closed task channels receive `NOT_LEADER` redirects (`CloseLeaderLocalStreams`) and reconnect immediately to the new leader without manual intervention.
 
@@ -406,6 +451,8 @@ To also launch Prometheus with the Full Stack file, pass `--profile monitoring`:
 docker compose -f docker-compose.full-stack.yml --profile monitoring up -d --build
 ```
 
+**What this command does:** Launches `docker-compose.full-stack.yml` with the optional `monitoring` profile enabled (`--profile monitoring`) so Prometheus starts alongside PostgreSQL 16, the Java Control Plane, and the Next.js Web UI; `-d` runs in the background and `--build` rebuilds images from source.
+
 Simulating heterogeneous worker containers locally against a host server:
 
 ```bash
@@ -413,6 +460,8 @@ docker run -d --name worker-laptop --memory=512m --cpus=1 \
   -e ROLE=agent -e CONTROL_PLANE_HOST=host.docker.internal -e TLS_ENABLED=false \
   <built-java-cp-image>
 ```
+
+**What this command does:** Starts a resource-capped simulated worker container (`--memory=512m` RAM, `--cpus=1` vCPU) named `worker-laptop` running detached (`-d`). It sets `ROLE=agent` and `TLS_ENABLED=false`, pointing at `host.docker.internal` (Docker's hostname for your host laptop) so you can test capacity-weighted scheduling across heterogeneous workers locally.
 
 ---
 

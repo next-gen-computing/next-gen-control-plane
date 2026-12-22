@@ -77,7 +77,9 @@ public final class DockerStateChannelClient {
         StreamObserver<NodeDockerEvent> current = outbound;
         if (current != null) {
             try {
-                current.onCompleted();
+                synchronized (writeLock) {
+                    current.onCompleted();
+                }
             } catch (RuntimeException ignored) {
                 // Best-effort close — the connection may already be gone.
             }

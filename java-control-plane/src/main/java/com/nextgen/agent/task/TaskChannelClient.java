@@ -18,7 +18,10 @@ import org.slf4j.LoggerFactory;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -98,11 +101,19 @@ public final class TaskChannelClient {
         this.backoff = backoff;
         this.buildContextStore = buildContextStore;
         this.secretStore = secretStore;
-        this.taskExecutorPool = Executors.newCachedThreadPool(r -> {
-            Thread t = new Thread(r, "task-executor");
-            t.setDaemon(true);
-            return t;
-        });
+        int maxThreads = Math.max(4, Runtime.getRuntime().availableProcessors() * 2);
+        this.taskExecutorPool = new ThreadPoolExecutor(
+                2,
+                maxThreads,
+                60L,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(128),
+                r -> {
+                    Thread t = new Thread(r, "task-executor");
+                    t.setDaemon(true);
+                    return t;
+                },
+                new ThreadPoolExecutor.AbortPolicy());
     }
 
     /** Exposed so {@code NodeAgent} can hand the SAME instance to the {@link DockerComposeServiceExecutor}
@@ -121,7 +132,9 @@ public final class TaskChannelClient {
         StreamObserver<NodeTaskEvent> current = outbound;
         if (current != null) {
             try {
-                current.onCompleted();
+                synchronized (writeLock) {
+                    current.onCompleted();
+                }
             } catch (RuntimeException ignored) {
                 // Best-effort close — the connection may already be gone.
             }
@@ -167,12 +180,17 @@ public final class TaskChannelClient {
 
         StreamObserver<NodeTaskEvent> newOutbound = connection.asyncStub().taskChannel(responseObserver);
         outbound = newOutbound;
-        synchronized (writeLock) {
-            newOutbound.onNext(NodeTaskEvent.newBuilder()
-                    .setHello(TaskChannelHello.newBuilder().setNodeId(nodeId).build())
-                    .build());
+        try {
+            synchronized (writeLock) {
+                newOutbound.onNext(NodeTaskEvent.newBuilder()
+                        .setHello(TaskChannelHello.newBuilder().setNodeId(nodeId).build())
+                        .build());
+            }
+            LOG.info("🔌 Task channel opened for node '{}'", nodeId);
+        } catch (RuntimeException e) {
+            LOG.warn("⚠ Task channel HELLO failed for node '{}': {}; reconnecting", nodeId, e.getMessage());
+            scheduleReconnect();
         }
-        LOG.info("🔌 Task channel opened for node '{}'", nodeId);
     }
 
     private void scheduleReconnect() {
@@ -208,7 +226,16 @@ public final class TaskChannelClient {
 
     private void handleCommand(ServerTaskCommand command) {
         switch (command.getCommandCase()) {
-            case DISPATCH -> taskExecutorPool.submit(() -> runDispatch(command.getDispatch()));
+            case DISPATCH -> {
+                TaskDispatch dispatch = command.getDispatch();
+                try {
+                    taskExecutorPool.submit(() -> runDispatch(dispatch));
+                } catch (RejectedExecutionException e) {
+                    LOG.warn("⚠ Node task executor queue full; rejecting task {}", dispatch.getTaskId());
+                    sendResult(dispatch.getTaskId(), false, "",
+                            "FAILED — node task executor pool saturated");
+                }
+            }
             case CANCEL -> {
                 String taskId = command.getCancel().getTaskId();
                 TaskExecutor executor = runningTasks.get(taskId);

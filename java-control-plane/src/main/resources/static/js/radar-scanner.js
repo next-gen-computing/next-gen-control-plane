@@ -158,10 +158,11 @@
 
         detectDeviceType(t) {
             if (t.deviceType) return t.deviceType.toLowerCase();
-            const text = ((t.os || '') + ' ' + (t.hostname || '') + ' ' + (t.nodeId || '')).toLowerCase();
+            const text = ((t.os || '') + ' ' + (t.osName || '') + ' ' + (t.hostname || '') + ' ' + (t.nodeId || '')).toLowerCase();
             if (text.includes('mac') || text.includes('darwin') || text.includes('apple')) return 'mac';
             if (text.includes('nux') || text.includes('nix') || text.includes('ubuntu') || text.includes('debian')) return 'linux';
-            return 'windows';
+            if (text.includes('win')) return 'windows';
+            return 'unknown';
         }
 
         deriveAngle(t, index, total) {
@@ -929,12 +930,14 @@
             ctx.stroke();
             ctx.setLineDash([]);
 
-            // Hostname & Specs Label
+            // Hostname & Specs Label (never fabricate missing specs or TLS state)
             const hostname = t.hostname || t.nodeId || 'Worker Node';
-            const devLabel = t.deviceType === 'mac' ? 'MacBook Pro' : (t.deviceType === 'linux' ? 'Linux Workstation' : 'Windows 11 PC');
-            const latencyStr = t.latencyMs ? `${t.latencyMs}ms` : 'LAN';
-            const coresStr = t.cores ? `${t.cores}C` : '8C';
-            const ramStr = t.ramGb ? `${t.ramGb}GB` : '16GB';
+            const devLabel = t.deviceType === 'mac' ? 'MacBook Pro'
+                : (t.deviceType === 'linux' ? 'Linux Workstation'
+                : (t.deviceType === 'windows' ? 'Windows PC' : 'Worker Node'));
+            const latencyStr = t.latencyMs != null && Number.isFinite(Number(t.latencyMs)) ? `${t.latencyMs}ms` : 'n/a';
+            const coresStr = t.cores != null && Number(t.cores) > 0 ? `${t.cores}C` : 'n/a';
+            const ramStr = t.ramGb != null && Number(t.ramGb) > 0 ? `${t.ramGb}GB` : 'n/a';
 
             const cardW = Math.max(120, hostname.length * 7 + 36);
             const cardH = isExpanded ? 46 : 30;
@@ -952,7 +955,7 @@
             ctx.stroke();
 
             // Hardware icon
-            const icon = t.deviceType === 'mac' ? '🍏' : (t.deviceType === 'linux' ? '🐧' : '🪟');
+            const icon = t.deviceType === 'mac' ? '🍏' : (t.deviceType === 'linux' ? '🐧' : (t.deviceType === 'windows' ? '🪟' : '💻'));
             ctx.font = '11px sans-serif';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
@@ -970,7 +973,20 @@
 
             // Zero-Trust Security Pill (if expanded or hovered)
             if (isExpanded) {
-                const secText = isApproved ? '🛡️ ADMITTED (TLS 1.3)' : '⚠️ QUARANTINED (ZERO-TRUST)';
+                let secText;
+                if (isApproved) {
+                    if (t.tlsEnabled === true || t.tls === true) {
+                        secText = '🛡️ ADMITTED (TLS)';
+                    } else if (typeof t.securityMode === 'string' && t.securityMode.trim()) {
+                        secText = `🛡️ ADMITTED (${t.securityMode.trim()})`;
+                    } else if (t.tlsEnabled === false || t.tls === false) {
+                        secText = '🛡️ ADMITTED (PLAINTEXT LAN)';
+                    } else {
+                        secText = '🛡️ ADMITTED (Connected)';
+                    }
+                } else {
+                    secText = '⚠️ PENDING APPROVAL';
+                }
                 ctx.fillStyle = isApproved ? '#34d399' : '#fbbf24';
                 ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
                 ctx.fillText(secText, cardX + 6, cardY + 36);

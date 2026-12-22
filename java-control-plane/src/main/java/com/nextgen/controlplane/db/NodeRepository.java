@@ -88,7 +88,7 @@ public class NodeRepository {
     public void markDead(String nodeId) {
         try {
             jdbc.update(
-                    "UPDATE nodes SET status = 'DEAD', updated_at = CURRENT_TIMESTAMP WHERE node_id = ?",
+                    "UPDATE nodes SET status = 'SUSPECTED_DEAD', updated_at = CURRENT_TIMESTAMP WHERE node_id = ?",
                     nodeId);
         } catch (Exception e) {
             LOG.warn("Failed to mark node {} dead in DB: {}", nodeId, e.getMessage());
@@ -130,7 +130,7 @@ public class NodeRepository {
         try {
             status = NodeStatus.valueOf(statusStr);
         } catch (IllegalArgumentException e) {
-            status = NodeStatus.ALIVE;
+            status = NodeStatus.SUSPECTED_DEAD;
         }
 
         long heartbeatMs = rs.getLong("last_heartbeat_ms");

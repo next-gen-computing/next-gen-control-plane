@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Custom Workloads — Next-Gen Control Plane</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📂</text></svg>">
+  <link rel="stylesheet" href="/css/console.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <main>
+    <div id="joinRequestAlertBanner" class="join-banner">
+      <div>
+        <div style="font-weight:700; font-size:0.92rem;">📡 Nearby Node Join Request Pending Approval</div>
+        <div id="bannerRequestSub" style="font-size:0.78rem; color:#94a3b8;">Waiting for hardware details...</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="bannerApproveBtn" class="btn btn-success btn-sm">Approve &amp; Join</button>
+        <button id="bannerRejectBtn" class="btn btn-danger btn-sm">Decline</button>
+      </div>
+    </div>
+
+    <section class="page-intro">
+      <div>
+        <h1>📂 Customized Folder &amp; Workload Execution Engine</h1>
+        <p>Select target worker nodes, load a local folder/script/CSV dataset, inspect capacity-weighted share allocation, and execute across the cluster over gRPC.</p>
+      </div>
+      <a href="/prime" class="btn btn-primary">🔢 Open Prime Number Demo</a>
+    </section>
+
+    <section class="two-col-grid">
+      <div style="display:flex; flex-direction:column; gap:18px;">
+        <!-- Step 1 -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title"><span>① Select Target Nodes</span></div>
+            <span id="targetModeLabel" class="status-badge status-alive">ALL ALIVE NODES</span>
+          </div>
+          <div style="display:flex; gap:6px; margin-bottom:10px;">
+            <button type="button" id="btnModeAll" class="btn btn-sm active-tab" style="flex:1; justify-content:center;">🌐 All Nodes</button>
+            <button type="button" id="btnModeSubset" class="btn btn-sm" style="flex:1; justify-content:center;">🔀 Subset</button>
+            <button type="button" id="btnModeSingle" class="btn btn-sm" style="flex:1; justify-content:center;">🎯 Single Node</button>
+          </div>
+          <select id="singleNodeSelect" class="form-input" style="display:none; margin-bottom:8px;"></select>
+          <div id="subsetNodeBox" class="inset-card" style="display:none; max-height:130px; overflow-y:auto; margin-bottom:8px; font-size:0.78rem;"></div>
+
+          <div class="inset-card" style="border-color:rgba(16,185,129,0.22);">
+            <div style="display:flex; justify-content:space-between; font-size:0.74rem; margin-bottom:8px;">
+              <b style="color:var(--green);">⚡ Capacity-Weighted Share Preview</b>
+              <span style="color:var(--text-muted); font-family:var(--font-mono);">Cores, RAM, CPU, Risk</span>
+            </div>
+            <div id="capacityMatrixList" style="display:flex; flex-direction:column; gap:6px; font-size:0.75rem;"></div>
+          </div>
+        </div>
+
+        <!-- Step 2: 4s Predictor -->
+        <div class="panel" style="border-color:rgba(56,189,248,0.28);">
+          <div class="panel-header" style="margin-bottom:8px;">
+            <div class="panel-title"><span>🧠 Continuous Health Predictor</span></div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <span id="predictorTicker" class="code-badge">4.0s</span>
+              <span id="predictorStatus" class="status-badge status-alive">HEALTHY</span>
+            </div>
+          </div>
+          <div id="predictorReport" style="font-size:0.78rem; color:var(--text-muted); line-height:1.5;">
+            Evaluating live node registry every 4 seconds.
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:18px;">
+        <!-- Step 3: Upload folder -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title"><span>② Load Folder or Code Files</span></div>
+            <span id="fileCountBadge" class="status-badge status-local">0 files</span>
+          </div>
+          <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none;">
+          <input type="file" id="filesInput" multiple accept=".py,.java,.sh,.bat,.cmd,.csv,.tsv,.json,.txt,.jar" style="display:none;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <button type="button" id="openFolderBtn" class="btn btn-success btn-sm" style="flex:1; justify-content:center;">📂 Open Folder</button>
+            <button type="button" id="openFilesBtn" class="btn btn-sm" style="flex:1; justify-content:center;">📄 Select Files</button>
+            <button type="button" id="loadSampleBtn" class="btn btn-sm">💡 Load Sample</button>
+          </div>
+          <div id="dropzone" class="inset-card" style="text-align:center; border-style:dashed; cursor:pointer;">
+            <div id="dropzoneText" style="font-size:0.78rem; color:var(--text-muted);">Click Open Folder, Load Sample, or drag &amp; drop files here.</div>
+            <div id="fileChips" style="display:flex; flex-wrap:wrap; gap:5px; margin-top:8px;"></div>
+          </div>
+        </div>
+
+        <!-- Step 4: Entrypoint & dispatch -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title"><span>③ Select Entrypoint &amp; Execute</span></div>
+            <span id="entryBadge" class="code-badge">[Auto]</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="entrySelect">Entrypoint File</label>
+            <select id="entrySelect" class="form-input">
+              <option value="">(Load a folder or click Load Sample)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="argsInput">CLI Arguments (optional)</label>
+            <input id="argsInput" type="text" class="form-input" placeholder="e.g. 200000">
+          </div>
+          <details class="inset-card" style="margin-bottom:12px; padding:10px 12px;">
+            <summary style="cursor:pointer; font-size:0.76rem; color:var(--cyan); font-weight:600;">👁 View Source Preview</summary>
+            <pre id="codePreview" style="margin-top:8px; font-family:var(--font-mono); font-size:0.7rem; color:#a7f3d0; max-height:150px; overflow:auto; white-space:pre-wrap;"></pre>
+          </details>
+          <button id="sendWorkloadBtn" class="btn btn-primary" style="width:100%; justify-content:center; padding:10px 14px; font-size:0.9rem;">
+            🚀 Dispatch to Selected Node(s) &amp; Execute
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 5: Live Output -->
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span>④ Execution Output &amp; SHA-256 Verification</span>
+          <span id="execStateBadge" class="status-badge status-local">READY</span>
+        </div>
+        <span id="execDurationLabel" style="font-family:var(--font-mono); font-size:0.78rem; color:var(--cyan);">0 ms</span>
+      </div>
+      <div id="execConsole" class="terminal-box">[CLUSTER] Ready. Load a folder or sample script and dispatch to live worker nodes.</div>
+      <div id="shaBanner" class="inset-card" style="display:none; margin-top:10px; font-family:var(--font-mono); font-size:0.73rem; color:#a7f3d0; word-break:break-all;"></div>
+      <div class="table-wrap" style="margin-top:12px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Shard Task ID</th>
+              <th>Node</th>
+              <th>State</th>
+              <th>Duration</th>
+              <th>Exit Code</th>
+              <th>SHA-256</th>
+            </tr>
+          </thead>
+          <tbody id="shardsTableBody">
+            <tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:16px;">No shards executed yet in this session.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/console-common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      NGConsole.initPage('workloads');
+
+      let nodesList = [];
+      let targetMode = 'all';
+      let loadedFiles = [];
+      let folderName = '';
+      let sweepCountdown = 4.0;
+      let lastSelectorSignature = null;
+      const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+      function arrayBufferToBase64(buffer) {
+        const bytes = new Uint8Array(buffer);
+        const chunkSize = 0x8000;
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+        }
+        return btoa(binary);
+      }
+
+      function aliveNodes() {
+        return nodesList.filter(n => !NGConsole.isDeadNode(n));
+      }
+
+      function selectedTargets() {
+        const alive = aliveNodes();
+        if (targetMode === 'single') {
+          const id = document.getElementById('singleNodeSelect').value;
+          const m = alive.find(n => n.nodeId === id);
+          return m ? [m] : [];
+        }
+        if (targetMode === 'subset') {
+          const checked = Array.from(document.querySelectorAll('.subset-cb:checked')).map(c => c.value);
+          return alive.filter(n => checked.includes(n.nodeId));
+        }
+        return alive;
+      }
+
+      function renderCapacity() {
+        const list = document.getElementById('capacityMatrixList');
+        const targets = selectedTargets();
+        if (!targets.length) {
+          list.innerHTML = '<span style="color:var(--amber);">No alive worker nodes available. Connect a worker via <a href="/scanner" style="color:var(--cyan);">/scanner</a>.</span>';
+          return;
+        }
+        const allocs = NGConsole.calculateCapacityAllocation(targets);
+        list.innerHTML = allocs.map(a => `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span>${NGConsole.formatDeviceIcon(a.node)} <b>${NGConsole.escapeHtml(a.node.hostname || a.node.nodeId)}</b> <span style="color:var(--text-muted); font-size:0.7rem;">(${a.cores}c, ${a.ramGb}GB, CPU ${a.cpuText})</span></span>
+            <span style="font-family:var(--font-mono); color:var(--cyan); font-weight:700;">~${a.sharePct}%</span>
+          </div>
+        `).join('');
+      }
+
+      function updateTargetSelectors() {
+        const alive = aliveNodes();
+        const sig = alive.map(n => `${n.nodeId}|${n.hostname || ''}|${n.ip || ''}`).join(';');
+        if (sig === lastSelectorSignature) {
+          renderCapacity();
+          return;
+        }
+        lastSelectorSignature = sig;
+
+        const singleSel = document.getElementById('singleNodeSelect');
+        const prevSingle = singleSel.value;
+        singleSel.innerHTML = alive.map(n =>
+          `<option value="${NGConsole.escapeHtml(n.nodeId)}">${NGConsole.escapeHtml(n.hostname || n.nodeId)} (${NGConsole.escapeHtml(n.ip)})</option>`
+        ).join('') || '<option value="">No alive workers</option>';
+        if (prevSingle && alive.some(n => n.nodeId === prevSingle)) singleSel.value = prevSingle;
+
+        const subsetBox = document.getElementById('subsetNodeBox');
+        const prevChecked = new Set(Array.from(document.querySelectorAll('.subset-cb:checked')).map(c => c.value));
+        subsetBox.innerHTML = alive.map(n => {
+          const checked = prevChecked.size === 0 || prevChecked.has(n.nodeId) ? 'checked' : '';
+          return `<label style="display:flex; gap:8px; align-items:center; margin-bottom:5px; cursor:pointer;">
+            <input type="checkbox" class="subset-cb" value="${NGConsole.escapeHtml(n.nodeId)}" ${checked}>
+            <span>${NGConsole.escapeHtml(n.hostname || n.nodeId)} (${NGConsole.escapeHtml(n.ip)})</span>
+          </label>`;
+        }).join('') || '<span style="color:var(--text-muted);">No alive workers connected.</span>';
+        renderCapacity();
+      }
+
+      function setMode(mode) {
+        targetMode = mode;
+        document.getElementById('btnModeAll').classList.toggle('active-tab', mode === 'all');
+        document.getElementById('btnModeSubset').classList.toggle('active-tab', mode === 'subset');
+        document.getElementById('btnModeSingle').classList.toggle('active-tab', mode === 'single');
+        document.getElementById('singleNodeSelect').style.display = mode === 'single' ? 'block' : 'none';
+        document.getElementById('subsetNodeBox').style.display = mode === 'subset' ? 'block' : 'none';
+        document.getElementById('targetModeLabel').textContent =
+          mode === 'all' ? 'ALL ALIVE NODES' : (mode === 'subset' ? 'CUSTOM SUBSET' : 'SINGLE NODE');
+        renderCapacity();
+      }
+
+      document.getElementById('btnModeAll').addEventListener('click', () => setMode('all'));
+      document.getElementById('btnModeSubset').addEventListener('click', () => setMode('subset'));
+      document.getElementById('btnModeSingle').addEventListener('click', () => setMode('single'));
+      document.getElementById('singleNodeSelect').addEventListener('change', renderCapacity);
+      document.getElementById('subsetNodeBox').addEventListener('change', renderCapacity);
+
+      async function fetchNodes() {
+        try {
+          const res = await fetch('/api/v1/topology');
+          if (!res.ok) {
+            NGConsole.setErrorBanner('topology', `HTTP ${res.status}`);
+            return;
+          }
+          NGConsole.setErrorBanner('topology', null);
+          const data = await res.json();
+          nodesList = data.nodes || [];
+          updateTargetSelectors();
+        } catch (err) {
+          NGConsole.setErrorBanner('topology', (err && err.message) || 'API unreachable');
+        }
+      }
+
+      setInterval(() => {
+        sweepCountdown -= 0.5;
+        if (sweepCountdown <= 0) {
+          sweepCountdown = 4.0;
+          const dead = nodesList.filter(n => NGConsole.isDeadNode(n));
+          const st = document.getElementById('predictorStatus');
+          const rep = document.getElementById('predictorReport');
+          if (dead.length > 0) {
+            st.textContent = 'DEGRADED';
+            st.className = 'status-badge status-dead';
+            rep.textContent = `${dead.length} offline node(s) detected: ${dead.map(d => d.hostname || d.nodeId).join(', ')}. Scheduler will exclude them and reassign tasks.`;
+          } else {
+            st.textContent = nodesList.length > 0 ? 'HEALTHY' : 'STANDBY';
+            st.className = `status-badge ${nodesList.length > 0 ? 'status-alive' : 'status-warn'}`;
+            rep.textContent = `Evaluated ${nodesList.length} registered node(s). No offline nodes detected.`;
+          }
+        }
+        document.getElementById('predictorTicker').textContent = `Sweep ${sweepCountdown.toFixed(1)}s`;
+      }, 500);
+
+      // File / folder loading
+      document.getElementById('openFolderBtn').addEventListener('click', () => document.getElementById('folderInput').click());
+      document.getElementById('openFilesBtn').addEventListener('click', () => document.getElementById('filesInput').click());
+
+      function refreshFiles() {
+        document.getElementById('fileCountBadge').textContent = `${loadedFiles.length} file${loadedFiles.length === 1 ? '' : 's'}`;
+        document.getElementById('dropzoneText').textContent = loadedFiles.length
+          ? `Loaded: ${folderName || 'Selection'} (${loadedFiles.length} file(s))`
+          : 'Click Open Folder, Load Sample, or drag & drop files here.';
+        document.getElementById('fileChips').innerHTML = loadedFiles.map(f =>
+          `<span class="code-badge">${NGConsole.escapeHtml(f.name)} (${(f.size / 1024).toFixed(1)} KB)</span>`
+        ).join('');
+        const sel = document.getElementById('entrySelect');
+        sel.innerHTML = loadedFiles.map(f =>
+          `<option value="${NGConsole.escapeHtml(f.name)}">${NGConsole.escapeHtml(f.name)}</option>`
+        ).join('');
+        updatePreview();
+      }
+
+      function updatePreview() {
+        const name = document.getElementById('entrySelect').value;
+        const found = loadedFiles.find(f => f.name === name) || loadedFiles[0];
+        if (!found) return;
+        document.getElementById('codePreview').textContent = found.encoding === 'base64'
+          ? `[Binary base64 payload — ${(found.size / 1024).toFixed(1)} KB]`
+          : (found.content || '');
+        const ext = found.name.split('.').pop().toLowerCase();
+        document.getElementById('entryBadge').textContent =
+          ext === 'py' ? 'Python' : (ext === 'java' ? 'Java' : (ext === 'csv' || ext === 'tsv' ? 'Dataset' : ext.toUpperCase()));
+      }
+
+      document.getElementById('entrySelect').addEventListener('change', updatePreview);
+
+      async function ingestFiles(fileList, label) {
+        if (!fileList || !fileList.length) return;
+        const out = [];
+        const skipped = [];
+        for (const f of fileList) {
+          const relName = f.webkitRelativePath || f.name;
+          if (f.size > MAX_UPLOAD_BYTES) {
+            skipped.push(`${relName} (${(f.size / (1024 * 1024)).toFixed(1)} MB)`);
+            continue;
+          }
+          if (/\.jar$/i.test(relName)) {
+            const buf = await f.arrayBuffer();
+            out.push({ name: relName, content: arrayBufferToBase64(buf), size: f.size, encoding: 'base64' });
+          } else {
+            const content = await f.text();
+            out.push({ name: relName, content, size: f.size, encoding: 'utf8' });
+          }
+        }
+        if (skipped.length) {
+          const msg = `Skipped ${skipped.length} file(s) > 10 MB: ${skipped.join(', ')}`;
+          NGConsole.showToast('Files Skipped (>10 MB)', msg, '#f59e0b');
+          appendLog(`WARNING: ${msg}`, '#fbbf24');
+        }
+        if (out.length) {
+          loadedFiles = out;
+          folderName = label || (fileList[0].webkitRelativePath ? fileList[0].webkitRelativePath.split('/')[0] : 'Selected Files');
+          refreshFiles();
+        }
+      }
+
+      document.getElementById('folderInput').addEventListener('change', e => ingestFiles(e.target.files));
+      document.getElementById('filesInput').addEventListener('change', e => ingestFiles(e.target.files, 'File Selection'));
+
+      const dz = document.getElementById('dropzone');
+      dz.addEventListener('dragover', e => { e.preventDefault(); dz.style.borderColor = 'var(--green)'; });
+      dz.addEventListener('dragleave', () => { dz.style.borderColor = ''; });
+      dz.addEventListener('drop', e => { e.preventDefault(); dz.style.borderColor = ''; ingestFiles(e.dataTransfer.files, 'Dropped Files'); });
+
+      document.getElementById('loadSampleBtn').addEventListener('click', () => {
+        loadedFiles = [
+          {
+            name: 'distributed_worker.py',
+            size: 540,
+            content: `import os, platform, sys, time\nt0 = time.perf_counter()\nshard = os.environ.get("NX_SHARD_INDEX", "0")\ntotal = os.environ.get("NX_SHARD_TOTAL", "1")\nweight = float(os.environ.get("NX_SHARD_WEIGHT", "1.0"))\nlimit = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 50000\nsieve = [True] * limit\nfor i in range(2, int(limit ** 0.5) + 1):\n    if sieve[i]:\n        sieve[i*i:limit:i] = [False] * len(sieve[i*i:limit:i])\nprimes = sum(1 for x in sieve[2:] if x)\nms = (time.perf_counter() - t0) * 1000\nprint(f"Host={platform.node()} Shard={shard}/{total} Weight={weight:.2f} Primes<{limit}={primes} Time={ms:.1f}ms")\n`
+          },
+          {
+            name: 'sample_metrics.csv',
+            size: 210,
+            content: `node,val\nalpha,10\nbeta,20\ngamma,30\ndelta,40\nepsilon,50\nzeta,60\n`
+          }
+        ];
+        folderName = 'Sample Cluster Suite';
+        refreshFiles();
+      });
+
+      function appendLog(msg, color) {
+        const box = document.getElementById('execConsole');
+        const div = document.createElement('div');
+        div.style.color = color || '#4ade80';
+        div.textContent = `[${new Date().toTimeString().split(' ')[0]}] ${msg}`;
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+      }
+
+      document.getElementById('sendWorkloadBtn').addEventListener('click', async () => {
+        if (!loadedFiles.length) {
+          NGConsole.showToast('No files loaded', 'Load a folder or click Load Sample first.', '#f59e0b');
+          return;
+        }
+        const targets = selectedTargets();
+        if (!targets.length) {
+          NGConsole.showToast('No target nodes', 'Connect at least one worker node first.', '#ef4444');
+          return;
+        }
+        const btn = document.getElementById('sendWorkloadBtn');
+        btn.disabled = true;
+        document.getElementById('execStateBadge').textContent = 'EXECUTING';
+        document.getElementById('execStateBadge').className = 'status-badge status-warn';
+        document.getElementById('execConsole').textContent = '';
+        document.getElementById('shaBanner').style.display = 'none';
+
+        const entrypoint = document.getElementById('entrySelect').value || loadedFiles[0].name;
+        const userArgs = document.getElementById('argsInput').value || '';
+        appendLog(`Dispatching '${entrypoint}' (${loadedFiles.length} file(s)) to ${targets.length} node(s)...`, '#38bdf8');
+
+        try {
+          const res = await fetch('/api/v1/tasks/custom/execute', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              targetNodeId: targets[0].nodeId,
+              targetNodeIds: targets.map(n => n.nodeId),
+              subTaskCount: targets.length,
+              taskName: entrypoint,
+              entrypoint,
+              arguments: userArgs,
+              files: loadedFiles.map(f => (f.encoding === 'base64'
+                ? { name: f.name, content: f.content, encoding: 'base64' }
+                : { name: f.name, content: f.content }))
+            })
+          });
+          const result = await res.json();
+          const ok = !!(res.ok && result.ok);
+          document.getElementById('execStateBadge').textContent = ok ? 'COMPLETED' : 'FAILED';
+          document.getElementById('execStateBadge').className = `status-badge ${ok ? 'status-alive' : 'status-dead'}`;
+          document.getElementById('execDurationLabel').textContent = `${result.durationMs || 0} ms`;
+          if (result.sha256) {
+            const sb = document.getElementById('shaBanner');
+            sb.style.display = 'block';
+            sb.textContent = `SHA-256 Digest: ${result.sha256} (${result.executionMode || 'CLUSTER'})`;
+          }
+          const shards = Array.isArray(result.shards) && result.shards.length
+            ? result.shards
+            : [{ task_id: result.taskId, node_id: result.targetNodeId, state: result.status, duration_ms: result.durationMs, exit_code: result.exitCode, stdout: result.stdout, stderr: result.stderr, sha256: result.sha256 }];
+
+          document.getElementById('shardsTableBody').innerHTML = shards.map(s => `
+            <tr>
+              <td style="font-family:var(--font-mono); color:var(--cyan);">${NGConsole.escapeHtml(s.task_id || '—')}</td>
+              <td>${NGConsole.escapeHtml(s.hostname || s.node_id || '—')}</td>
+              <td><span class="status-badge ${String(s.state).toUpperCase() === 'COMPLETED' ? 'status-alive' : 'status-dead'}">${NGConsole.escapeHtml(s.state || '—')}</span></td>
+              <td style="font-family:var(--font-mono);">${NGConsole.formatDuration(s.duration_ms)}</td>
+              <td style="font-family:var(--font-mono);">${s.exit_code != null ? s.exit_code : 'n/a'}</td>
+              <td style="font-family:var(--font-mono); font-size:0.71rem;">${NGConsole.escapeHtml((s.sha256 || '').slice(0, 16))}</td>
+            </tr>
+          `).join('');
+
+          shards.forEach((s, i) => {
+            appendLog(`Shard ${i + 1}/${shards.length} on ${s.hostname || s.node_id} [${s.state}] (${s.duration_ms || 0} ms)`, String(s.state).toUpperCase() === 'COMPLETED' ? '#34d399' : '#f87171');
+            if (s.stdout && s.stdout.trim()) appendLog(s.stdout.trim(), '#e2e8f0');
+            if (s.stderr && s.stderr.trim()) appendLog(s.stderr.trim(), '#f87171');
+            if (s.error) appendLog(s.error, '#f87171');
+          });
+        } catch (err) {
+          appendLog(`Error: ${err.message}`, '#f87171');
+          document.getElementById('execStateBadge').textContent = 'ERROR';
+          document.getElementById('execStateBadge').className = 'status-badge status-dead';
+        }
+        btn.disabled = false;
+      });
+
+      fetchNodes();
+      setInterval(fetchNodes, 2500);
+    })();
+  </script>
+</body>
+</html>

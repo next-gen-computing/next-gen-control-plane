@@ -20,30 +20,34 @@ export function ConnectionErrorModal({
   const [autoRetry, setAutoRetry] = useState(true);
   const [isChecking, setIsChecking] = useState(false);
   const [pingResult, setPingResult] = useState<string | null>(null);
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== "undefined" ? navigator.onLine : true
-  );
+  const [isOnline, setIsOnline] = useState<boolean>(true);
   const [customDraft, setCustomDraft] = useState<string | null>(null);
   const draftApiUrl = customDraft ?? apiBase;
 
   // Monitor browser network connectivity
   useEffect(() => {
+    const syncOnline = () => setIsOnline(navigator.onLine);
+    const id = setTimeout(syncOnline, 0);
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
     return () => {
+      clearTimeout(id);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
   }, []);
 
   const triggerRetry = useCallback(async () => {
+    if (!apiBase) return;
     setIsChecking(true);
     setPingResult(null);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
     try {
       const res = await fetch(`${apiBase}/api/v1/health`, {
-        signal: AbortSignal.timeout(3500),
+        signal: controller.signal,
       });
       if (res.ok) {
         setPingResult("Connected (HTTP 200 OK)");
@@ -54,6 +58,7 @@ export function ConnectionErrorModal({
     } catch (err: unknown) {
       setPingResult((err instanceof Error ? err.message : "") || "Connection refused (Server unreachable)");
     } finally {
+      clearTimeout(timeoutId);
       setIsChecking(false);
     }
   }, [apiBase, onRetry]);
@@ -62,24 +67,31 @@ export function ConnectionErrorModal({
   useEffect(() => {
     if (!isOpen || !autoRetry || isChecking) return;
     const interval = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          triggerRetry();
-          return 5;
-        }
-        return prev - 1;
-      });
+      setCountdown((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => clearInterval(interval);
-  }, [isOpen, autoRetry, isChecking, triggerRetry]);
+  }, [isOpen, autoRetry, isChecking]);
+
+  // Trigger retry outside the state updater when countdown reaches 0
+  useEffect(() => {
+    if (!isOpen || !autoRetry || isChecking || countdown !== 0) return;
+    const id = setTimeout(() => {
+      setCountdown(5);
+      void triggerRetry();
+    }, 0);
+    return () => clearTimeout(id);
+  }, [isOpen, autoRetry, isChecking, countdown, triggerRetry]);
 
   const testPing = async () => {
+    if (!apiBase) return;
     setIsChecking(true);
     setPingResult("Pinging...");
     const start = performance.now();
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 2500);
     try {
       const res = await fetch(`${apiBase}/api/v1/health`, {
-        signal: AbortSignal.timeout(2500),
+        signal: controller.signal,
       });
       const ms = Math.round(performance.now() - start);
       setPingResult(`Latency: ${ms}ms (${res.status} ${res.statusText})`);
@@ -87,6 +99,7 @@ export function ConnectionErrorModal({
       const ms = Math.round(performance.now() - start);
       setPingResult(`Failed in ${ms}ms: ${(err instanceof Error ? err.message : "") || "ERR_CONNECTION_REFUSED"}`);
     } finally {
+      clearTimeout(timeoutId);
       setIsChecking(false);
     }
   };
@@ -106,7 +119,7 @@ export function ConnectionErrorModal({
         alignItems: "center",
         justifyContent: "center",
         padding: "20px",
-        fontFamily: "var(--font-geist-sans, sans-serif)",
+        fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
       }}
     >
       <div
@@ -134,12 +147,12 @@ export function ConnectionErrorModal({
                 borderRadius: "50%",
                 background: isOnline ? "#ef4444" : "#f59e0b",
                 boxShadow: `0 0 12px ${isOnline ? "#ef4444" : "#f59e0b"}`,
-                animation: "pulse 1.8s infinite",
+                animation: "pulse-green 1.8s infinite",
               }}
             />
             <span
               style={{
-                fontFamily: "var(--font-geist-mono, monospace)",
+                fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
                 fontWeight: 600,
                 fontSize: "12px",
                 letterSpacing: "0.08em",
@@ -192,7 +205,7 @@ export function ConnectionErrorModal({
               background: "rgba(0,0,0,0.45)",
               color: "#f8fafc",
               fontSize: "12px",
-              fontFamily: "var(--font-geist-mono, monospace)",
+              fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
             }}
           />
           <button
@@ -245,7 +258,7 @@ export function ConnectionErrorModal({
             borderRadius: "16px",
             padding: "16px",
             marginBottom: "20px",
-            fontFamily: "var(--font-geist-mono, monospace)",
+            fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
             fontSize: "12px",
           }}
         >
@@ -351,7 +364,7 @@ export function ConnectionErrorModal({
         {/* Troubleshooting Quick Help */}
         <div style={{ marginTop: "20px", paddingTop: "16px", borderTop: "1px solid rgba(255, 255, 255, 0.08)", fontSize: "12px", color: "rgba(232, 235, 247, 0.5)" }}>
           <span>Troubleshooting tip: Run </span>
-          <code style={{ background: "rgba(255, 255, 255, 0.08)", padding: "2px 6px", borderRadius: "4px", color: "#e8ebf7", fontFamily: "var(--font-geist-mono, monospace)" }}>
+          <code style={{ background: "rgba(255, 255, 255, 0.08)", padding: "2px 6px", borderRadius: "4px", color: "#e8ebf7", fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace" }}>
             docker compose -f docker-compose.full-stack.yml up -d
           </code>
           <span> to start the full stack backend.</span>

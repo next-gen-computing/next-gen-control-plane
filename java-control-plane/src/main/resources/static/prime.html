@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prime Demo — Next-Gen Control Plane</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔢</text></svg>">
+  <link rel="stylesheet" href="/css/console.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <main>
+    <div id="joinRequestAlertBanner" class="join-banner">
+      <div>
+        <div style="font-weight:700; font-size:0.92rem;">📡 Nearby Node Join Request Pending Approval</div>
+        <div id="bannerRequestSub" style="font-size:0.78rem; color:#94a3b8;">Waiting for hardware details...</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="bannerApproveBtn" class="btn btn-success btn-sm">Approve &amp; Join</button>
+        <button id="bannerRejectBtn" class="btn btn-danger btn-sm">Decline</button>
+      </div>
+    </div>
+
+    <section class="page-intro">
+      <div>
+        <h1>🔢 Distributed Prime Number Calculation Demo</h1>
+        <p>Splits an integer range across live gRPC worker nodes using capacity-weighted scheduling, verifies shard counts, and retries failed shards automatically.</p>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="runMigrationBenchBtn" class="btn btn-warn" title="Runs a single live backend measurement of proactive task migration">⚡ Run Failover Benchmark</button>
+        <a href="/workloads" class="btn">📂 Custom Workloads</a>
+      </div>
+    </section>
+
+    <section class="two-col-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title"><span>① Configure Distributed Prime Range</span></div>
+          <span class="status-badge status-local">PRIME_COUNT_RANGE</span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Quick Demo Presets</label>
+          <div class="pill-row">
+            <button type="button" class="preset-pill" data-start="2" data-end="100000" data-shards="4">100K (4 shards)</button>
+            <button type="button" class="preset-pill" data-start="2" data-end="500000" data-shards="4">500K (4 shards)</button>
+            <button type="button" class="preset-pill" data-start="2" data-end="1000000" data-shards="6">1M (6 shards)</button>
+            <button type="button" class="preset-pill" data-start="2" data-end="5000000" data-shards="8">5M (8 shards)</button>
+            <button type="button" class="preset-pill" data-start="2" data-end="10000000" data-shards="12">10M (12 shards)</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="primeStart">Range Start (inclusive)</label>
+            <input id="primeStart" type="number" class="form-input" value="2" min="2">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="primeEnd">Range End (exclusive)</label>
+            <input id="primeEnd" type="number" class="form-input" value="1000000" min="3">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="primeShards">Sub-task Shards</label>
+            <input id="primeShards" type="number" class="form-input" value="6" min="1" max="128">
+          </div>
+        </div>
+
+        <div style="display:flex; gap:10px; align-items:center; margin-top:4px;">
+          <button id="submitPrimeBtn" class="btn btn-primary" style="flex:1; justify-content:center; padding:10px 16px; font-size:0.88rem;">
+            🚀 Submit Distributed Prime Job
+          </button>
+          <button id="cancelPrimeBtn" class="btn btn-danger" style="display:none;">Cancel Job</button>
+        </div>
+
+        <div style="margin-top:12px; font-size:0.75rem; color:var(--text-muted); line-height:1.5;">
+          Submits directly to <span class="code-badge">POST /api/v1/jobs/submit</span>. Workers execute real prime sieves over gRPC (<span class="code-badge">:50051</span>) and the control plane aggregates their exact shard counts. Zero client-side simulation.
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title"><span>② Live Eligible Worker Capacity</span></div>
+          <span id="aliveCountBadge" class="status-badge status-warn">0 Alive</span>
+        </div>
+        <div id="capacityPreviewList" style="display:flex; flex-direction:column; gap:8px; font-size:0.79rem;">
+          <div style="color:var(--text-muted); padding:10px;">Loading live nodes from <span class="code-badge">/api/v1/topology</span>...</div>
+        </div>
+        <div id="benchResultBox" class="inset-card" style="display:none; margin-top:14px; font-family:var(--font-mono); font-size:0.75rem; line-height:1.55;"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="activeJobPanel" style="display:none;">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span>③ Active Job Progress</span>
+          <span id="activeJobIdBadge" class="code-badge">—</span>
+          <span id="activeJobStateBadge" class="status-badge status-warn">PENDING</span>
+        </div>
+        <span id="activeJobElapsed" style="font-family:var(--font-mono); font-size:0.8rem; color:var(--cyan);">0 ms</span>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; font-size:0.78rem; color:var(--text-muted); margin-bottom:6px;">
+        <span id="activeJobProgressText">0 / 0 shards completed</span>
+        <span id="activeJobPrimeResult" style="color:var(--green); font-weight:700; font-family:var(--font-mono);"></span>
+      </div>
+      <div class="progress-track" style="margin-bottom:14px;">
+        <div id="activeJobProgressBar" class="progress-fill" style="width:0%;"></div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Shard Task ID</th>
+              <th>Assigned Node</th>
+              <th>Attempt</th>
+              <th>State</th>
+              <th>Duration</th>
+              <th>Shard Output</th>
+            </tr>
+          </thead>
+          <tbody id="activeShardsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><span>📜 Prime Job History</span></div>
+        <button id="refreshHistoryBtn" class="btn btn-sm">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Job ID</th>
+              <th>State</th>
+              <th>Shards</th>
+              <th>Combined Prime Count</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="primeHistoryBody">
+            <tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:18px;">No PRIME_COUNT_RANGE jobs found yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/console-common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      NGConsole.initPage('prime');
+
+      let currentJobId = null;
+      let pollTimer = null;
+      let startWallMs = 0;
+
+      document.querySelectorAll('.preset-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById('primeStart').value = btn.getAttribute('data-start');
+          document.getElementById('primeEnd').value = btn.getAttribute('data-end');
+          document.getElementById('primeShards').value = btn.getAttribute('data-shards');
+        });
+      });
+
+      async function loadNodes() {
+        try {
+          const res = await fetch('/api/v1/topology');
+          if (!res.ok) {
+            NGConsole.setErrorBanner('topology', `HTTP ${res.status}`);
+            return;
+          }
+          NGConsole.setErrorBanner('topology', null);
+          const data = await res.json();
+          const nodes = (data.nodes || []).filter(n => !NGConsole.isDeadNode(n));
+          const badge = document.getElementById('aliveCountBadge');
+          badge.textContent = `${nodes.length} Alive`;
+          badge.className = `status-badge ${nodes.length > 0 ? 'status-alive' : 'status-warn'}`;
+
+          const list = document.getElementById('capacityPreviewList');
+          if (nodes.length === 0) {
+            list.innerHTML = `<div class="inset-card" style="color:var(--amber);">
+              No worker nodes are connected right now. Start at least one worker agent (see <a href="/scanner" style="color:var(--cyan);">/scanner</a>) before running a distributed prime job.
+            </div>`;
+            return;
+          }
+          const allocs = NGConsole.calculateCapacityAllocation(nodes);
+          list.innerHTML = allocs.map(a => `
+            <div class="inset-card" style="padding:10px 12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+                <span>${NGConsole.formatDeviceIcon(a.node)} <b>${NGConsole.escapeHtml(a.node.hostname || a.node.nodeId)}</b> <span style="color:var(--text-muted); font-size:0.72rem;">(${NGConsole.escapeHtml(a.node.ip)})</span></span>
+                <span style="font-family:var(--font-mono); color:var(--cyan); font-weight:700;">~${a.sharePct}% share</span>
+              </div>
+              <div style="font-size:0.71rem; color:var(--text-muted); margin-bottom:5px;">
+                ${a.cores} cores • ${a.ramGb} GB RAM • CPU ${a.cpuText}
+              </div>
+              <div class="meter-bar"><div class="meter-fill green" style="width:${a.sharePct}%;"></div></div>
+            </div>
+          `).join('');
+        } catch (err) {
+          NGConsole.setErrorBanner('topology', (err && err.message) || 'API unreachable');
+        }
+      }
+
+      async function inspectJob(jobId, initialStartMs) {
+        currentJobId = jobId;
+        startWallMs = initialStartMs || Date.now();
+        document.getElementById('activeJobPanel').style.display = 'block';
+        document.getElementById('activeJobIdBadge').textContent = jobId;
+        if (pollTimer) clearInterval(pollTimer);
+
+        const pollOnce = async () => {
+          try {
+            const [jRes, tRes] = await Promise.all([
+              fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`),
+              fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}/tasks`)
+            ]);
+            if (!jRes.ok) {
+              NGConsole.setErrorBanner('job-poll', `HTTP ${jRes.status}`);
+              return;
+            }
+            NGConsole.setErrorBanner('job-poll', null);
+            const job = await jRes.json();
+            const tasks = tRes.ok ? await tRes.json() : [];
+
+            const st = String(job.state || '').toUpperCase();
+            const stBadge = document.getElementById('activeJobStateBadge');
+            stBadge.textContent = st;
+            stBadge.className = `status-badge ${st === 'COMPLETED' ? 'status-alive' : (st === 'FAILED' ? 'status-dead' : 'status-warn')}`;
+
+            const completed = tasks.filter(t => String(t.state).toUpperCase() === 'COMPLETED').length;
+            const total = tasks.length || job.taskCount || 1;
+            const pct = Math.round((completed / total) * 100);
+            document.getElementById('activeJobProgressText').textContent = `${completed} / ${total} shards completed (${pct}%)`;
+            document.getElementById('activeJobProgressBar').style.width = `${pct}%`;
+
+            const elapsed = (job.updatedAtMs && job.createdAtMs && (st === 'COMPLETED' || st === 'FAILED' || st === 'PARTIAL_FAILURE'))
+              ? Math.max(0, job.updatedAtMs - job.createdAtMs)
+              : Math.max(0, Date.now() - startWallMs);
+            document.getElementById('activeJobElapsed').textContent = NGConsole.formatDuration(elapsed);
+
+            const primeOut = document.getElementById('activeJobPrimeResult');
+            primeOut.textContent = '';
+            if (job.combinedResultJson) {
+              try {
+                const parsed = JSON.parse(job.combinedResultJson);
+                if (parsed.prime_count != null) {
+                  primeOut.textContent = `Total Primes: ${Number(parsed.prime_count).toLocaleString()}`;
+                }
+              } catch (_) {
+                primeOut.textContent = job.combinedResultJson;
+              }
+            }
+
+            document.getElementById('activeShardsBody').innerHTML = tasks.map(t => {
+              const tst = String(t.state || '').toUpperCase();
+              const tcls = tst === 'COMPLETED' ? 'status-alive' : (tst === 'FAILED' ? 'status-dead' : 'status-warn');
+              const dur = (t.completedAtMs && t.dispatchedAtMs) ? (t.completedAtMs - t.dispatchedAtMs) : null;
+              let out = t.error || '—';
+              if (t.resultJson) {
+                try {
+                  const r = JSON.parse(t.resultJson);
+                  if (r.prime_count != null) out = `${Number(r.prime_count).toLocaleString()} primes`;
+                  else out = t.resultJson.slice(0, 90);
+                } catch (_) {
+                  out = t.resultJson.slice(0, 90);
+                }
+              }
+              return `<tr>
+                <td style="font-family:var(--font-mono); color:var(--cyan);">${NGConsole.escapeHtml(t.taskId)}</td>
+                <td>${NGConsole.escapeHtml(t.assignedNodeId || 'unassigned')}</td>
+                <td style="font-family:var(--font-mono);">${t.attempt || 1}</td>
+                <td><span class="status-badge ${tcls}">${NGConsole.escapeHtml(tst)}</span></td>
+                <td style="font-family:var(--font-mono);">${NGConsole.formatDuration(dur)}</td>
+                <td style="font-family:var(--font-mono); font-size:0.75rem; color:#cbd5e1;">${NGConsole.escapeHtml(out)}</td>
+              </tr>`;
+            }).join('');
+
+            if (st === 'COMPLETED' || st === 'FAILED' || st === 'PARTIAL_FAILURE' || st === 'CANCELLED') {
+              clearInterval(pollTimer);
+              pollTimer = null;
+              document.getElementById('submitPrimeBtn').disabled = false;
+              document.getElementById('cancelPrimeBtn').style.display = 'none';
+              loadHistory();
+            }
+          } catch (err) {
+            NGConsole.setErrorBanner('job-poll', (err && err.message) || 'API unreachable');
+          }
+        };
+
+        await pollOnce();
+        pollTimer = setInterval(pollOnce, 600);
+      }
+
+      document.getElementById('submitPrimeBtn').addEventListener('click', async () => {
+        const start = Number(document.getElementById('primeStart').value);
+        const end = Number(document.getElementById('primeEnd').value);
+        const shards = Math.max(1, Number(document.getElementById('primeShards').value) || 4);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+          NGConsole.showToast('Invalid Range', 'Range End must be greater than Range Start.', '#ef4444');
+          return;
+        }
+        const btn = document.getElementById('submitPrimeBtn');
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/v1/jobs/submit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'PRIME_COUNT_RANGE',
+              subTaskCount: shards,
+              payload: { range_start: start, range_end: end }
+            })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            NGConsole.showToast('Job Rejected', data.error || ('HTTP ' + res.status), '#ef4444');
+            btn.disabled = false;
+            return;
+          }
+          document.getElementById('cancelPrimeBtn').style.display = 'inline-flex';
+          NGConsole.showToast('Prime Job Submitted', `${data.jobId} (${data.taskCount} shards)`);
+          inspectJob(data.jobId, Date.now());
+        } catch (e) {
+          NGConsole.showToast('Submission Error', e.message, '#ef4444');
+          btn.disabled = false;
+        }
+      });
+
+      document.getElementById('cancelPrimeBtn').addEventListener('click', async () => {
+        if (!currentJobId) return;
+        await fetch(`/api/v1/jobs/${encodeURIComponent(currentJobId)}/cancel`, { method: 'POST' });
+        NGConsole.showToast('Cancel Requested', currentJobId, '#f59e0b');
+      });
+
+      document.getElementById('runMigrationBenchBtn').addEventListener('click', async () => {
+        const box = document.getElementById('benchResultBox');
+        box.style.display = 'block';
+        box.innerHTML = '<span style="color:var(--amber);">Running single live proactive-migration measurement on backend...</span>';
+        try {
+          const res = await fetch('/api/v1/benchmarks/proactive-migration', { method: 'POST' });
+          const d = await res.json();
+          box.innerHTML = `
+            <div style="color:var(--green); font-weight:700; margin-bottom:4px;">✔ Proactive Migration Live Probe (Single Run)</div>
+            <div>Atomic CAS Fencing: <b style="color:var(--cyan);">${NGConsole.escapeHtml(d.atomicCasLatencyMs)} ms</b></div>
+            <div>Measured Latency: <b style="color:var(--cyan);">${NGConsole.escapeHtml(d.measuredLatencyMs)} ms</b></div>
+            <div style="color:var(--text-muted); margin-top:4px; font-size:0.7rem;">Note: Single live measurement for demonstration; see BENCHMARKS.md for repeated-trial distributions.</div>
+          `;
+        } catch (e) {
+          box.innerHTML = `<span style="color:var(--red);">Benchmark failed: ${NGConsole.escapeHtml(e.message)}</span>`;
+        }
+      });
+
+      async function loadHistory() {
+        try {
+          const res = await fetch('/api/v1/jobs?page=0&size=25');
+          if (!res.ok) {
+            NGConsole.setErrorBanner('history', `HTTP ${res.status}`);
+            return;
+          }
+          NGConsole.setErrorBanner('history', null);
+          const data = await res.json();
+          const jobs = (data.jobs || []).filter(j => String(j.kind).toUpperCase() === 'PRIME_COUNT_RANGE');
+          const tbody = document.getElementById('primeHistoryBody');
+          if (jobs.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:18px;">No PRIME_COUNT_RANGE jobs found yet.</td></tr>';
+            return;
+          }
+          tbody.innerHTML = jobs.map(j => {
+            const st = String(j.state || '').toUpperCase();
+            const cls = st === 'COMPLETED' ? 'status-alive' : ((st === 'FAILED' || st === 'CANCELLED') ? 'status-dead' : 'status-warn');
+            let count = '—';
+            try {
+              const p = JSON.parse(j.combinedResultJson || '{}');
+              if (p.prime_count != null) count = Number(p.prime_count).toLocaleString();
+            } catch (_) {}
+            return `<tr>
+              <td style="font-family:var(--font-mono); color:var(--cyan);">${NGConsole.escapeHtml(j.jobId)}</td>
+              <td><span class="status-badge ${cls}">${NGConsole.escapeHtml(st)}</span></td>
+              <td style="font-family:var(--font-mono);">${j.taskCount || 0}</td>
+              <td style="font-family:var(--font-mono); color:var(--green);">${NGConsole.escapeHtml(count)}</td>
+              <td><button class="btn btn-sm" data-job-id="${NGConsole.escapeHtml(j.jobId)}">Inspect Shards</button></td>
+            </tr>`;
+          }).join('');
+        } catch (err) {
+          NGConsole.setErrorBanner('history', (err && err.message) || 'API unreachable');
+        }
+      }
+
+      document.getElementById('primeHistoryBody').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-job-id]');
+        if (!btn) return;
+        const jobId = btn.getAttribute('data-job-id');
+        if (jobId) inspectJob(jobId, Date.now());
+      });
+      document.getElementById('refreshHistoryBtn').addEventListener('click', loadHistory);
+
+      loadNodes();
+      loadHistory();
+      setInterval(loadNodes, 2500);
+    })();
+  </script>
+</body>
+</html>

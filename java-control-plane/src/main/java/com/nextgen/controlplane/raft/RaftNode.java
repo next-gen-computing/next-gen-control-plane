@@ -420,26 +420,25 @@ public final class RaftNode implements Closeable {
             synchronized (this) {
                 if (reply.term() > log.currentTerm()) {
                     stepDown(reply.term());
-                    return;
-                }
-                if (role != RaftRole.LEADER || log.currentTerm() != term) {
+                } else if (role != RaftRole.LEADER || log.currentTerm() != term) {
                     return; // stale reply from a round we're no longer leading / no longer in this term
-                }
-                lastSuccessfulContactMillis.put(peer.id(), clock.getAsLong());
-                if (reply.success()) {
-                    long newMatch = prevLogIndex + entriesToSend.size();
-                    matchIndex.put(peer.id(), newMatch);
-                    nextIndex.put(peer.id(), newMatch + 1);
-                    maybeAdvanceCommitIndex();
                 } else {
-                    long newNextIndex;
-                    if (reply.conflictTerm() == 0) {
-                        newNextIndex = Math.max(1, reply.conflictIndex());
+                    lastSuccessfulContactMillis.put(peer.id(), clock.getAsLong());
+                    if (reply.success()) {
+                        long newMatch = prevLogIndex + entriesToSend.size();
+                        matchIndex.put(peer.id(), newMatch);
+                        nextIndex.put(peer.id(), newMatch + 1);
+                        maybeAdvanceCommitIndex();
                     } else {
-                        long ourFirst = log.firstIndexOfTerm(reply.conflictTerm());
-                        newNextIndex = ourFirst != 0 ? ourFirst : Math.max(1, reply.conflictIndex());
+                        long newNextIndex;
+                        if (reply.conflictTerm() == 0) {
+                            newNextIndex = Math.max(1, reply.conflictIndex());
+                        } else {
+                            long ourFirst = log.firstIndexOfTerm(reply.conflictTerm());
+                            newNextIndex = ourFirst != 0 ? ourFirst : Math.max(1, reply.conflictIndex());
+                        }
+                        nextIndex.put(peer.id(), newNextIndex);
                     }
-                    nextIndex.put(peer.id(), newNextIndex);
                 }
             }
         } finally {
@@ -529,13 +528,10 @@ public final class RaftNode implements Closeable {
         synchronized (this) {
             if (reply.term() > log.currentTerm()) {
                 stepDown(reply.term());
-                return;
-            }
-            if (role != RaftRole.CANDIDATE || electionInProgressTerm != termAtDispatch
+            } else if (role != RaftRole.CANDIDATE || electionInProgressTerm != termAtDispatch
                     || log.currentTerm() != termAtDispatch) {
                 return; // stale reply
-            }
-            if (reply.voteGranted()) {
+            } else if (reply.voteGranted()) {
                 votesGranted++;
                 if (votesGranted >= majority) {
                     becomeLeader(termAtDispatch);
@@ -646,15 +642,19 @@ public final class RaftNode implements Closeable {
     // ── leadership-change notification, fired outside the lock ────────
 
     private void maybeFireLeadershipChange() {
-        LeadershipStatus current = leadership();
-        if (!current.equals(lastFiredStatus)) {
+        LeadershipStatus current;
+        synchronized (this) {
+            current = new LeadershipStatus(role, log.currentTerm(), leaderId, leaderAddress);
+            if (current.equals(lastFiredStatus)) {
+                return;
+            }
             lastFiredStatus = current;
-            for (Consumer<LeadershipStatus> listener : leadershipListeners) {
-                try {
-                    listener.accept(current);
-                } catch (RuntimeException e) {
-                    LOG.warn("Leadership-change listener threw for '{}': {}", nodeId, e.toString());
-                }
+        }
+        for (Consumer<LeadershipStatus> listener : leadershipListeners) {
+            try {
+                listener.accept(current);
+            } catch (RuntimeException e) {
+                LOG.warn("Leadership-change listener threw for '{}': {}", nodeId, e.toString());
             }
         }
     }

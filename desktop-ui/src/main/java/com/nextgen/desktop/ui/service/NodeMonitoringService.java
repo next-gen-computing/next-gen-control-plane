@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -143,14 +144,45 @@ public class NodeMonitoringService {
         }
 
         PredictorClient predictor = connectionManager.getPredictorClient();
+        // Fetch blocking predictor RPCs on this background thread, NEVER on the JavaFX UI thread.
+        Map<String, PredictorClient.PredictionResult> predictions = new HashMap<>();
+        if (predictor != null) {
+            for (ControlPlaneProto.NodeInfo info : grpcNodes) {
+                if (!info.getCpuStale() && !info.getMemoryStale()) {
+                    try {
+                        predictions.put(info.getNodeId(),
+                                predictor.getPrediction(info.getNodeId(), info.getCpu(), info.getMemory()));
+                    } catch (RuntimeException e) {
+                        LOG.debug("Predictor error for {}: {}", info.getNodeId(), e.getMessage());
+                    }
+                }
+            }
+        }
         runOnUiThread(() -> {
-            updateNodes(grpcNodes, predictor);
+            updateNodesWithPredictions(grpcNodes, predictions);
             updateClusterSummary();
             connectionState.recordSuccess();
         });
     }
 
     void updateNodes(List<ControlPlaneProto.NodeInfo> grpcNodes, PredictorClient predictor) {
+        Map<String, PredictorClient.PredictionResult> predictions = new HashMap<>();
+        if (predictor != null) {
+            for (ControlPlaneProto.NodeInfo info : grpcNodes) {
+                if (!info.getCpuStale() && !info.getMemoryStale()) {
+                    try {
+                        predictions.put(info.getNodeId(),
+                                predictor.getPrediction(info.getNodeId(), info.getCpu(), info.getMemory()));
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+        }
+        updateNodesWithPredictions(grpcNodes, predictions);
+    }
+
+    private void updateNodesWithPredictions(List<ControlPlaneProto.NodeInfo> grpcNodes,
+                                            Map<String, PredictorClient.PredictionResult> predictions) {
         Set<String> reported = new HashSet<>();
         long sampledAt = System.currentTimeMillis();
 
@@ -198,7 +230,7 @@ public class NodeMonitoringService {
             metricsHistory.record(info.getNodeId(), MetricsHistory.Metric.MEMORY, sampledAt,
                     info.getMemory(), live && !info.getMemoryStale());
 
-            updatePrediction(node, predictor, info);
+            applyPrediction(node, predictions.get(info.getNodeId()));
         }
 
         // Remove models for nodes the control plane no longer reports at all. Nodes it DOES report as
@@ -248,6 +280,16 @@ public class NodeMonitoringService {
         }
         return LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMillis), ZoneId.systemDefault())
                 .format(TIME_FORMATTER);
+    }
+
+    private void applyPrediction(NodeModel node, PredictorClient.PredictionResult result) {
+        if (result == null || !result.isAvailable()) {
+            setPredictionUnavailable(node);
+            return;
+        }
+        node.setPredictedLoad(result.getPredictedLoadText());
+        node.setFailureProbability(result.getFailureProbabilityText());
+        node.setRecommendation(result.getRecommendation());
     }
 
     private void updatePrediction(NodeModel node, PredictorClient predictor,
